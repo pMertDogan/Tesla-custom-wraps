@@ -24,10 +24,15 @@ external JSBoolean _resetView();
 @JS('studioViewer.saveImage')
 external JSPromise<JSBoolean> _saveImage(JSString fileName);
 
+Future<void>? _viewerLoad;
+
 /// Downloads the viewer bundle if it is not there yet.
-Future<void> _ensureViewer() async {
-  await _loadViewer().toDart;
-}
+///
+/// The future is memoized: every `VehicleViewer` rebuild used to call the
+/// loader afresh and hand its `FutureBuilder` a new future, which sent the
+/// builder back to its waiting state, tore down the `<model-viewer>` platform
+/// view and reloaded the model (resetting the camera) on every toolbar tap.
+Future<void> _ensureViewer() => _viewerLoad ??= _loadViewer().toDart;
 
 /// Turns the slow turntable rotation on or off.
 bool setViewerAutoRotate(bool on) => _setAutoRotate(on.toJS).toDart;
@@ -54,34 +59,62 @@ Future<bool> saveViewerImage(String fileName) async {
 /// object URL. The first frame waits for the viewer bundle, which is fetched
 /// on demand rather than shipped in `index.html`.
 Widget buildModelViewer({required Uint8List modelBytes, double? height}) {
-  return SizedBox(
-    height: height,
-    child: FutureBuilder<void>(
-      future: _ensureViewer(),
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return const Center(
-            child: Text(
-              'The 3D viewer could not be loaded. Check your connection.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.white38, fontSize: 12),
-            ),
+  return _ModelViewer(modelBytes: modelBytes, height: height);
+}
+
+class _ModelViewer extends StatefulWidget {
+  const _ModelViewer({required this.modelBytes, this.height});
+
+  final Uint8List modelBytes;
+  final double? height;
+
+  @override
+  State<_ModelViewer> createState() => _ModelViewerState();
+}
+
+class _ModelViewerState extends State<_ModelViewer> {
+  /// Created once for this mounted viewer, so ordinary rebuilds (camera
+  /// presets, auto-rotate, saving the image) keep the same `FutureBuilder`
+  /// result and the same `<model-viewer>` platform view alive.
+  late final Future<void> _ready = _ensureViewer();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: widget.height,
+      child: FutureBuilder<void>(
+        future: _ready,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const Center(
+              child: Text(
+                'The 3D viewer could not be loaded. Check your connection.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white38, fontSize: 12),
+              ),
+            );
+          }
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(
+              child: CircularProgressIndicator(strokeWidth: 2),
+            );
+          }
+          return HtmlElementView.fromTagName(
+            tagName: 'model-viewer',
+            onElementCreated: (Object element) {
+              // `is` on a JS interop type is not platform-consistent; `isA`
+              // asks the browser instead.
+              if (element.isA<JSObject>()) {
+                _attach(
+                  element as JSObject,
+                  widget.modelBytes.toJS,
+                  'transparent'.toJS,
+                );
+              }
+            },
           );
-        }
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator(strokeWidth: 2));
-        }
-        return HtmlElementView.fromTagName(
-          tagName: 'model-viewer',
-          onElementCreated: (Object element) {
-            // `is` on a JS interop type is not platform-consistent; `isA`
-            // asks the browser instead.
-            if (element.isA<JSObject>()) {
-              _attach(element as JSObject, modelBytes.toJS, 'transparent'.toJS);
-            }
-          },
-        );
-      },
-    ),
-  );
+        },
+      ),
+    );
+  }
 }

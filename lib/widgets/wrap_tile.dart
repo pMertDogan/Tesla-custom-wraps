@@ -54,11 +54,13 @@ class WrapTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final plateHeight = dense ? 42.0 : 46.0;
 
-    return Tooltip(
-      message: tooltip ?? 'Open $vehicleName - $label in the studio',
-      child: Semantics(
-        label: semanticLabel ?? 'Open $vehicleName wrap $label in studio',
-        button: true,
+    return Semantics(
+      label: semanticLabel ?? 'Open $vehicleName wrap $label in studio',
+      button: true,
+      container: true,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: tooltip ?? 'Open $vehicleName - $label in the studio',
         child: Material(
           color: Colors.transparent,
           child: InkWell(
@@ -157,9 +159,7 @@ class WrapTile extends StatelessWidget {
         ),
         // Faint corner grid, so the sheet reads as a print proof instead of a
         // flat grey box.
-        Positioned.fill(
-          child: CustomPaint(painter: _ProofGridPainter()),
-        ),
+        Positioned.fill(child: CustomPaint(painter: _ProofGridPainter())),
         Padding(
           padding: EdgeInsets.all(dense ? 10 : 14),
           child: Image.asset(

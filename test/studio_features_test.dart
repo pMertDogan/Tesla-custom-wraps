@@ -144,13 +144,14 @@ void main() {
 
     await _pumpStudio(tester, state);
 
-    // Without a design the tools explain what to do first.
+    // Without a design the tool starts a blank canvas and opens its dialog
+    // instead of turning the tap into a toast telling the user what to do.
     await tester.tap(find.byTooltip('Text'));
     await tester.pumpAndSettle();
-    expect(
-      find.text('Pick a ready-made wrap or start blank, then add layers.'),
-      findsOneWidget,
-    );
+    expect(find.text('ADD TEXT'), findsOneWidget);
+    await tester.tap(find.text('CANCEL'));
+    await tester.pumpAndSettle();
+    expect(state.history, hasLength(1));
 
     // Generate, then add text.
     final generate = find.bySemanticsLabel('Generate wrap design');
@@ -355,6 +356,10 @@ void main() {
     expect(state.history, hasLength(1));
     expect(state.history.first.prompt, 'Blank canvas');
     expect(find.text('PICK A READY-MADE WRAP OR START BLANK'), findsNothing);
+    // Starting blank does not leak the design's internal name into the AI
+    // prompt box.
+    final promptField = tester.widget<TextField>(find.byType(TextField).first);
+    expect(promptField.controller!.text, isEmpty);
   });
 
   testWidgets('the layer panel toggles visibility and deletes', (tester) async {
@@ -426,6 +431,29 @@ void main() {
 
     expect(find.widgetWithText(ChoiceChip, '2D'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, '3D'), findsOneWidget);
+  });
+
+  testWidgets('full screen gives the preview the whole window', (tester) async {
+    final state = AppState(aiService: AiService());
+    await state.load();
+
+    await _pumpStudio(tester, state);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, '3D'));
+    await tester.pumpAndSettle();
+    expect(find.text('AI DESIGNER'), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('Full screen 3D preview'));
+    await tester.pumpAndSettle();
+    expect(find.text('AI DESIGNER'), findsNothing);
+    expect(
+      find.bySemanticsLabel('Exit full screen 3D preview'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.bySemanticsLabel('Exit full screen 3D preview'));
+    await tester.pumpAndSettle();
+    expect(find.text('AI DESIGNER'), findsOneWidget);
   });
 
   testWidgets('export includes the layer stack', (tester) async {

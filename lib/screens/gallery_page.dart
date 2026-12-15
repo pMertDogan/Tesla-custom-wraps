@@ -94,26 +94,50 @@ class _GalleryPageState extends State<GalleryPage> {
                 padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
                 child: _buildSearchField(),
               ),
-              SizedBox(
-                height: 56,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  children: [
-                    _vehicleChip('ALL', null, totalDesigns),
-                    for (final vehicle in vehicles)
-                      _vehicleChip(
-                        vehicle.name,
-                        vehicle.id,
-                        vehicle.exampleWraps.length,
-                      ),
-                  ],
+              // Desktop wraps the filters so none hides past the right edge;
+              // a phone keeps them on one swipeable row instead of spending a
+              // third of the screen on chips.
+              if (MediaQuery.sizeOf(context).width >= 760)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                  child: Wrap(
+                    children: [
+                      _vehicleChip('ALL', null, totalDesigns),
+                      for (final vehicle in vehicles)
+                        _vehicleChip(
+                          vehicle.name,
+                          vehicle.id,
+                          vehicle.exampleWraps.length,
+                        ),
+                    ],
+                  ),
+                )
+              else
+                SizedBox(
+                  height: 52,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    children: [
+                      _vehicleChip('ALL', null, totalDesigns),
+                      for (final vehicle in vehicles)
+                        _vehicleChip(
+                          vehicle.name,
+                          vehicle.id,
+                          vehicle.exampleWraps.length,
+                        ),
+                    ],
+                  ),
                 ),
-              ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
                 child: Text(
-                  _summary(visible.length, selected, totalDesigns, vehicles.length),
+                  _summary(
+                    visible.length,
+                    selected,
+                    totalDesigns,
+                    vehicles.length,
+                  ),
                   style: const TextStyle(color: Colors.white38, fontSize: 12),
                 ),
               ),
@@ -201,6 +225,7 @@ class _GalleryPageState extends State<GalleryPage> {
   }
 
   Widget _buildSearchField() {
+    final compact = MediaQuery.sizeOf(context).width < 600;
     return SizedBox(
       height: 44,
       child: TextField(
@@ -208,14 +233,20 @@ class _GalleryPageState extends State<GalleryPage> {
         style: const TextStyle(color: Colors.white, fontSize: 14),
         onChanged: (value) => setState(() => _query = value),
         decoration: InputDecoration(
-          hintText: 'Search designs or models — try "camo" or "Model 3"',
+          hintText: compact
+              ? 'Search designs or models — try "camo"'
+              : 'Search designs or models — try "camo" or "Model 3"',
           hintStyle: const TextStyle(color: Colors.white30, fontSize: 13),
           prefixIcon: const Icon(Icons.search, color: Colors.white38, size: 20),
           suffixIcon: _query.isEmpty
               ? null
               : IconButton(
                   tooltip: 'Clear search',
-                  icon: const Icon(Icons.close, color: Colors.white54, size: 18),
+                  icon: const Icon(
+                    Icons.close,
+                    color: Colors.white54,
+                    size: 18,
+                  ),
                   onPressed: () {
                     _searchController.clear();
                     setState(() => _query = '');
@@ -265,7 +296,7 @@ class _GalleryPageState extends State<GalleryPage> {
   Widget _vehicleChip(String label, String? id, int count) {
     final selected = _selectedVehicleId == id;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+      padding: const EdgeInsets.only(right: 6, bottom: 6),
       child: ChoiceChip(
         label: Text('$label · $count'),
         selected: selected,

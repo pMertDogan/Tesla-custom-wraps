@@ -85,6 +85,14 @@ class _StudioPageState extends State<StudioPage> {
   Uint8List? _templateBytes;
   PanelMask? _mask;
 
+  /// In-flight template load, shared by every action that needs the mask.
+  Future<void>? _templateLoad;
+
+  /// True until the first template load attempt finishes. The template card
+  /// shows a neutral loading line meanwhile instead of claiming the panel
+  /// mask is unavailable.
+  bool _templateLoading = true;
+
   /// Unmasked provider output for every design in the session, keyed by
   /// design id.
   ///
@@ -115,6 +123,7 @@ class _StudioPageState extends State<StudioPage> {
   PreviewMode _mode = PreviewMode.design;
   double _overlayOpacity = 1;
   double _zoom = 1;
+  bool _viewerExpanded = false;
   bool _didRestoreInitialDesign = false;
 
   /// Last generation error, shown inline until the next attempt.
@@ -139,9 +148,8 @@ class _StudioPageState extends State<StudioPage> {
     if (initial != null) {
       _design = initial;
       _layersDesignId = initial.id;
-      _promptController.text = initial.prompt;
     }
-    _loadTemplate();
+    _templateLoad = _loadTemplate();
   }
 
   @override
@@ -188,15 +196,12 @@ class _StudioPageState extends State<StudioPage> {
   // ---------------------------------------------------------------------
 
   Future<void> _loadTemplate() async {
+    Uint8List? bytes;
+    PanelMask? mask;
     try {
       final data = await rootBundle.load(widget.vehicle.templatePath);
-      final bytes = data.buffer.asUint8List();
-      final mask = TemplateMasker.buildMask(bytes);
-      if (!mounted) return;
-      setState(() {
-        _templateBytes = bytes;
-        _mask = mask;
-      });
+      bytes = data.buffer.asUint8List();
+      mask = TemplateMasker.buildMask(bytes);
     } on Object {
       // A missing asset throws a `FlutterError`, which is an `Error` and not
       // an `Exception`. Catching only `Exception` here would leave an
@@ -205,6 +210,31 @@ class _StudioPageState extends State<StudioPage> {
       // Losing the template only costs the panel mask; the studio still
       // works with the raw design.
     }
+    if (!mounted) return;
+    setState(() {
+      _templateBytes = bytes;
+      _mask = mask;
+      _templateLoading = false;
+    });
+  }
+
+  /// Waits for the template to finish loading (or fail) and returns its bytes.
+  Future<Uint8List?> _waitForTemplate() async {
+    if (_templateBytes != null) return _templateBytes;
+    final pending = _templateLoad;
+    if (pending != null) await pending;
+    return _templateBytes;
+  }
+
+  /// Makes sure there is a design to add layers to.
+  ///
+  /// Tapping Draw, Text, Logo or Layers in a fresh studio used to answer with
+  /// a toast telling the user to start blank first. Starting the blank canvas
+  /// for them removes that dead end: the tool does what its label says.
+  Future<bool> _ensureDesign() async {
+    if (_design != null) return true;
+    await _startBlankCanvas(announce: false);
+    return _design != null;
   }
 
   /// Generates a wrap.
@@ -221,6 +251,13 @@ class _StudioPageState extends State<StudioPage> {
       return;
     }
     if (_freeCoolingDown) return;
+
+    // Give the template load a chance to finish so the first generation of a
+    // session is masked and cropped like every later one.
+    if (_templateBytes == null) {
+      await _waitForTemplate();
+      if (!mounted) return;
+    }
 
     var concept = _promptController.text.trim();
     var styleId = _styleId;
@@ -409,7 +446,9 @@ class _StudioPageState extends State<StudioPage> {
         _cameraView = 'three-quarter';
         _autoRotate = false;
       });
-      _notify('Preset "$label" loaded. Preview it on the car, tweak it, or export it.');
+      _notify(
+        'Preset "$label" loaded. Preview it on the car, tweak it, or export it.',
+      );
       return true;
     } on Object catch (error) {
       debugPrint('Preset load failed: $error');
@@ -419,16 +458,21 @@ class _StudioPageState extends State<StudioPage> {
   }
 
   /// Starts a blank canvas the user can draw, text and logo onto.
-  Future<void> _startBlankCanvas() async {
-    final bytes = _templateBytes;
+  Future<void> _startBlankCanvas({bool announce = true}) async {
+    final bytes = await _waitForTemplate();
+    if (!mounted) return;
     if (bytes == null) {
-      _notify('Template still loading. Try again in a moment.');
+      _notify(
+        'The template could not be loaded. Reload the page and try again.',
+      );
       return;
     }
     final design = await _conform(bytes, 'Blank canvas');
     if (!mounted) return;
     _loadReadyDesign(design);
-    _notify('Blank canvas ready. Use Draw, Text or Logo to make it yours.');
+    if (announce) {
+      _notify('Blank canvas ready. Use Draw, Text or Logo to make it yours.');
+    }
   }
 
   /// Loads a ready-made wrap (gallery preset or blank canvas) into the
@@ -453,9 +497,6 @@ class _StudioPageState extends State<StudioPage> {
       _drawing = false;
       _mode = PreviewMode.design;
       _lastError = null;
-      if (_promptController.text.trim().isEmpty) {
-        _promptController.text = design.prompt;
-      }
     });
   }
 
@@ -546,10 +587,7 @@ class _StudioPageState extends State<StudioPage> {
   }
 
   Future<void> _addTextLayer() async {
-    if (_design == null) {
-      _notify('Pick a ready-made wrap or start blank, then add layers.');
-      return;
-    }
+    if (!await _ensureDesign() || !mounted) return;
     final layer = await _showTextDialog();
     if (layer == null) return;
     _updateLayers([..._layers, layer]);
@@ -557,10 +595,7 @@ class _StudioPageState extends State<StudioPage> {
   }
 
   Future<void> _addLogoLayer() async {
-    if (_design == null) {
-      _notify('Pick a ready-made wrap or start blank, then add layers.');
-      return;
-    }
+    if (!await _ensureDesign() || !mounted) return;
     final picked = await pickImage();
     if (!mounted) return;
     if (picked == null) {
@@ -578,7 +613,9 @@ class _StudioPageState extends State<StudioPage> {
         bytes: layerImageBytes(picked.bytes),
       ),
     ]);
-    _notify('Logo "${picked.name}" added. Drag it on the preview to reposition it.');
+    _notify(
+      'Logo "${picked.name}" added. Drag it on the preview to reposition it.',
+    );
   }
 
   /// Moves a text or logo layer after a drag on the preview.
@@ -662,24 +699,17 @@ class _StudioPageState extends State<StudioPage> {
       final saved = await WrapSaver.save(wrap);
       if (!mounted) return;
       setState(() => _lastError = null);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              'Saved ${wrap.fileNameWithExtension} '
-              '(${wrap.width}x${wrap.height}, ${wrap.sizeInMegabytes.toStringAsFixed(2)} MB, '
-              'Tesla-ready)${saved.isEmpty ? '' : ' -> $saved'}',
-            ),
-            backgroundColor: StudioColors.surfaceHigh,
-            duration: const Duration(seconds: 6),
-            action: SnackBarAction(
-              label: 'HOW TO INSTALL',
-              textColor: const Color(0xFF8AB4FF),
-              onPressed: _showInstallGuide,
-            ),
-          ),
-        );
+      _showToast(
+        'Saved ${wrap.fileNameWithExtension} '
+        '(${wrap.width}x${wrap.height}, ${wrap.sizeInMegabytes.toStringAsFixed(2)} MB, '
+        'Tesla-ready)${saved.isEmpty ? '' : ' -> $saved'}',
+        duration: const Duration(seconds: 6),
+        action: SnackBarAction(
+          label: 'HOW TO INSTALL',
+          textColor: const Color(0xFF8AB4FF),
+          onPressed: _showInstallGuide,
+        ),
+      );
     } on ExportException catch (error) {
       _notify(error.message);
     } on Object catch (error) {
@@ -822,18 +852,44 @@ class _StudioPageState extends State<StudioPage> {
     );
   }
 
-  void _notify(String message) {
+  /// Floating toast that sits above the preview instead of covering the
+  /// bottom toolbar and the sidebar's zoom slider.
+  void _showToast(
+    String message, {
+    Duration duration = const Duration(seconds: 4),
+    SnackBarAction? action,
+  }) {
     if (!mounted) return;
+    final wide = MediaQuery.sizeOf(context).width >= _wideLayoutBreakpoint;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(message),
-          backgroundColor: StudioColors.surfaceHigh,
-          duration: const Duration(seconds: 4),
+          content: Text(
+            message,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 13,
+              height: 1.3,
+            ),
+          ),
+          backgroundColor: const Color(0xFF2B3038),
+          behavior: SnackBarBehavior.floating,
+          elevation: 10,
+          duration: duration,
+          action: action,
+          margin: wide
+              ? const EdgeInsets.fromLTRB(_sidebarWidth + 20, 0, 120, 164)
+              : const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: const BorderSide(color: Colors.white12),
+          ),
         ),
       );
   }
+
+  void _notify(String message) => _showToast(message);
 
   // ---------------------------------------------------------------------
   // Pickers: ready-made wraps and vehicle
@@ -1090,6 +1146,18 @@ class _StudioPageState extends State<StudioPage> {
     resetVehicleViewer();
   }
 
+  /// Gives the preview the whole window, hiding the sidebar, the tool rail
+  /// and the history strip until the user leaves full screen.
+  void _toggleFullscreen() {
+    setState(() {
+      _viewerExpanded = !_viewerExpanded;
+      if (_viewerExpanded) {
+        _mode = PreviewMode.model3d;
+        _drawing = false;
+      }
+    });
+  }
+
   Future<void> _savePreviewImage() async {
     if (_savingPreview || !has3dViewer) return;
     final design = _design;
@@ -1134,11 +1202,13 @@ class _StudioPageState extends State<StudioPage> {
       backgroundColor: StudioColors.background,
       appBar: AppBar(
         backgroundColor: Colors.black,
-        title: Tooltip(
-          message: 'Change vehicle',
-          child: Semantics(
-            label: 'Change vehicle',
-            button: true,
+        title: Semantics(
+          label: 'Change vehicle',
+          button: true,
+          container: true,
+          excludeSemantics: true,
+          child: Tooltip(
+            message: 'Change vehicle',
             child: InkWell(
               borderRadius: BorderRadius.circular(6),
               onTap: _openVehiclePicker,
@@ -1169,22 +1239,26 @@ class _StudioPageState extends State<StudioPage> {
           ),
         ),
         actions: [
-          Tooltip(
-            message: 'How to put it on your Tesla',
-            child: Semantics(
-              label: 'Open install guide',
-              button: true,
+          Semantics(
+            label: 'Open install guide',
+            button: true,
+            container: true,
+            excludeSemantics: true,
+            child: Tooltip(
+              message: 'How to put it on your Tesla',
               child: IconButton(
                 icon: const Icon(Icons.help_outline),
                 onPressed: _showInstallGuide,
               ),
             ),
           ),
-          Tooltip(
-            message: 'Settings',
-            child: Semantics(
-              label: 'Open settings',
-              button: true,
+          Semantics(
+            label: 'Open settings',
+            button: true,
+            container: true,
+            excludeSemantics: true,
+            child: Tooltip(
+              message: 'Settings',
               child: IconButton(
                 icon: const Icon(Icons.settings),
                 onPressed: () => SettingsDialog.show(context),
@@ -1192,14 +1266,13 @@ class _StudioPageState extends State<StudioPage> {
             ),
           ),
           const SizedBox(width: 4),
-          Tooltip(
-            message: 'Export your design',
-            child: Semantics(
-              label: 'Export wrap design',
-              button: true,
-              // A phone has no room for the label, so it collapses into an
-              // icon button. With nothing to export the action is disabled
-              // instead of being a live button that can only apologise.
+          Semantics(
+            label: 'Export wrap design',
+            button: true,
+            container: true,
+            excludeSemantics: true,
+            child: Tooltip(
+              message: 'Export your design',
               child: compact
                   ? IconButton(
                       onPressed: (_isExporting || _design == null)
@@ -1240,43 +1313,45 @@ class _StudioPageState extends State<StudioPage> {
           SizedBox(width: compact ? 4 : 20),
         ],
       ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          // Below the breakpoint the three columns do not fit. The preview
-          // stays on top and the designer moves into a scrollable panel
-          // underneath it, so the studio is usable on a phone without a
-          // single overflowing row.
-          if (constraints.maxWidth < _wideLayoutBreakpoint) {
-            // Give the designer between 240 and 420 pixels, but never at the
-            // cost of the preview.
-            var designerHeight = constraints.maxHeight * 0.45;
-            if (designerHeight < 240) designerHeight = 240;
-            if (designerHeight > 420) designerHeight = 420;
-            if (designerHeight > constraints.maxHeight - 260) {
-              designerHeight = constraints.maxHeight - 260;
-              if (designerHeight < 160) designerHeight = 160;
-            }
-            return Column(
-              children: [
-                Expanded(child: _buildPreviewArea(context, state)),
-                _buildToolStrip(horizontal: true),
-                SizedBox(
-                  height: designerHeight,
-                  child: _buildSidebar(state, width: double.infinity),
-                ),
-              ],
-            );
-          }
+      body: _viewerExpanded
+          ? _buildPreviewArea(context, state)
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                // Below the breakpoint the three columns do not fit. The preview
+                // stays on top and the designer moves into a scrollable panel
+                // underneath it, so the studio is usable on a phone without a
+                // single overflowing row.
+                if (constraints.maxWidth < _wideLayoutBreakpoint) {
+                  // Give the designer between 240 and 420 pixels, but never at the
+                  // cost of the preview.
+                  var designerHeight = constraints.maxHeight * 0.45;
+                  if (designerHeight < 240) designerHeight = 240;
+                  if (designerHeight > 420) designerHeight = 420;
+                  if (designerHeight > constraints.maxHeight - 260) {
+                    designerHeight = constraints.maxHeight - 260;
+                    if (designerHeight < 160) designerHeight = 160;
+                  }
+                  return Column(
+                    children: [
+                      Expanded(child: _buildPreviewArea(context, state)),
+                      _buildToolStrip(horizontal: true),
+                      SizedBox(
+                        height: designerHeight,
+                        child: _buildSidebar(state, width: double.infinity),
+                      ),
+                    ],
+                  );
+                }
 
-          return Row(
-            children: [
-              _buildSidebar(state, width: _sidebarWidth),
-              Expanded(child: _buildPreviewArea(context, state)),
-              _buildToolStrip(horizontal: false),
-            ],
-          );
-        },
-      ),
+                return Row(
+                  children: [
+                    _buildSidebar(state, width: _sidebarWidth),
+                    Expanded(child: _buildPreviewArea(context, state)),
+                    _buildToolStrip(horizontal: false),
+                  ],
+                );
+              },
+            ),
     );
   }
 
@@ -1575,7 +1650,11 @@ class _StudioPageState extends State<StudioPage> {
         children: [
           const Padding(
             padding: EdgeInsets.only(top: 2),
-            child: Icon(Icons.error_outline, color: Color(0xFFFF8B8B), size: 16),
+            child: Icon(
+              Icons.error_outline,
+              color: Color(0xFFFF8B8B),
+              size: 16,
+            ),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -1648,19 +1727,32 @@ class _StudioPageState extends State<StudioPage> {
           const SizedBox(height: 4),
           Row(
             children: [
-              Icon(
-                _mask == null ? Icons.error_outline : Icons.check_circle,
-                size: 12,
-                color: _mask == null ? Colors.orange : Colors.greenAccent,
-              ),
+              if (_templateLoading)
+                const SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(strokeWidth: 1.6),
+                )
+              else
+                Icon(
+                  _mask == null ? Icons.error_outline : Icons.check_circle,
+                  size: 12,
+                  color: _mask == null ? Colors.orange : Colors.greenAccent,
+                ),
               const SizedBox(width: 4),
               Expanded(
                 child: Text(
-                  _mask == null
+                  _templateLoading
+                      ? 'Loading template and panel mask…'
+                      : _mask == null
                       ? 'Panel mask unavailable'
                       : 'Panel mask active · clipped to body panels',
                   style: TextStyle(
-                    color: _mask == null ? Colors.orange : Colors.greenAccent,
+                    color: _templateLoading
+                        ? Colors.white54
+                        : _mask == null
+                        ? Colors.orange
+                        : Colors.greenAccent,
                     fontSize: 11,
                   ),
                 ),
@@ -1828,12 +1920,14 @@ class _StudioPageState extends State<StudioPage> {
         ? StudioColors.aiAccent
         : Colors.white70;
 
-    return Tooltip(
-      message: label,
-      child: Semantics(
-        label: label,
-        button: true,
-        enabled: enabled,
+    return Semantics(
+      label: label,
+      button: true,
+      enabled: enabled,
+      container: true,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: label,
         child: InkWell(
           onTap: enabled ? onTap : null,
           child: Padding(
@@ -1852,11 +1946,8 @@ class _StudioPageState extends State<StudioPage> {
     );
   }
 
-  void _toggleDrawing() {
-    if (_design == null) {
-      _notify('Pick a ready-made wrap or start blank, then draw on it.');
-      return;
-    }
+  void _toggleDrawing() async {
+    if (!await _ensureDesign() || !mounted) return;
     setState(() {
       _drawing = !_drawing;
       _mode = PreviewMode.design;
@@ -1970,10 +2061,7 @@ class _StudioPageState extends State<StudioPage> {
   }
 
   Future<void> _showLayers() async {
-    if (_design == null) {
-      _notify('Pick a ready-made wrap or start blank, then add layers.');
-      return;
-    }
+    if (!await _ensureDesign() || !mounted) return;
 
     await showDialog<void>(
       context: context,
@@ -2108,9 +2196,10 @@ class _StudioPageState extends State<StudioPage> {
             children: [
               _buildModeSwitcher(),
               Expanded(child: _buildPreviewBody()),
-              if (!cramped) _buildHistoryStrip(state),
-              if (!cramped)
-                is3d ? _build3dToolbar() : _buildViewportControls(),
+              // Full screen is for looking at the car: the history strip
+              // would sit on top of the enlarged stage as a stray thumbnail.
+              if (!cramped && !_viewerExpanded) _buildHistoryStrip(state),
+              if (!cramped) is3d ? _build3dToolbar() : _buildViewportControls(),
             ],
           );
         },
@@ -2120,8 +2209,7 @@ class _StudioPageState extends State<StudioPage> {
 
   Widget _buildPreviewBody() {
     final design = _design;
-    final ratio =
-        widget.vehicle.templateWidth / widget.vehicle.templateHeight;
+    final ratio = widget.vehicle.templateWidth / widget.vehicle.templateHeight;
 
     final body = switch (_mode) {
       PreviewMode.design when design != null => Center(
@@ -2467,6 +2555,9 @@ class _StudioPageState extends State<StudioPage> {
           setState(() {
             _mode = mode;
             if (mode != PreviewMode.design) _drawing = false;
+            // The full-screen layout has no sidebar to switch modes from;
+            // picking 2D brings the designer back.
+            if (mode == PreviewMode.design) _viewerExpanded = false;
           });
         },
         labelStyle: TextStyle(
@@ -2536,11 +2627,13 @@ class _StudioPageState extends State<StudioPage> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Tooltip(
-            message: 'Zoom In',
-            child: Semantics(
-              label: 'Zoom in on vehicle',
-              button: true,
+          Semantics(
+            label: 'Zoom in on vehicle',
+            button: true,
+            container: true,
+            excludeSemantics: true,
+            child: Tooltip(
+              message: 'Zoom In',
               child: IconButton(
                 icon: const Icon(Icons.zoom_in, color: Colors.white),
                 onPressed: () => setState(() {
@@ -2549,11 +2642,13 @@ class _StudioPageState extends State<StudioPage> {
               ),
             ),
           ),
-          Tooltip(
-            message: 'Zoom Out',
-            child: Semantics(
-              label: 'Zoom out from vehicle',
-              button: true,
+          Semantics(
+            label: 'Zoom out from vehicle',
+            button: true,
+            container: true,
+            excludeSemantics: true,
+            child: Tooltip(
+              message: 'Zoom Out',
               child: IconButton(
                 icon: const Icon(Icons.zoom_out, color: Colors.white),
                 onPressed: () => setState(() {
@@ -2563,11 +2658,13 @@ class _StudioPageState extends State<StudioPage> {
             ),
           ),
           const SizedBox(width: 24),
-          Tooltip(
-            message: 'Zoom to fit',
-            child: Semantics(
-              label: 'Reset zoom',
-              button: true,
+          Semantics(
+            label: 'Reset zoom',
+            button: true,
+            container: true,
+            excludeSemantics: true,
+            child: Tooltip(
+              message: 'Zoom to fit',
               child: IconButton(
                 icon: const Icon(Icons.fit_screen, color: Colors.white),
                 onPressed: () => setState(() => _zoom = 1),
@@ -2596,11 +2693,13 @@ class _StudioPageState extends State<StudioPage> {
             const SizedBox(width: 4),
             Container(width: 1, height: 22, color: Colors.white12),
             const SizedBox(width: 4),
-            Tooltip(
-              message: _autoRotate ? 'Stop auto-rotate' : 'Auto-rotate',
-              child: Semantics(
-                label: 'Toggle auto-rotate',
-                button: true,
+            Semantics(
+              label: 'Toggle auto-rotate',
+              button: true,
+              container: true,
+              excludeSemantics: true,
+              child: Tooltip(
+                message: _autoRotate ? 'Stop auto-rotate' : 'Auto-rotate',
                 child: InkWell(
                   borderRadius: BorderRadius.circular(8),
                   onTap: _toggleAutoRotate,
@@ -2637,11 +2736,13 @@ class _StudioPageState extends State<StudioPage> {
                 ),
               ),
             ),
-            Tooltip(
-              message: 'Reset view',
-              child: Semantics(
-                label: 'Reset 3D view',
-                button: true,
+            Semantics(
+              label: 'Reset 3D view',
+              button: true,
+              container: true,
+              excludeSemantics: true,
+              child: Tooltip(
+                message: 'Reset view',
                 child: InkWell(
                   borderRadius: BorderRadius.circular(8),
                   onTap: _resetCamera,
@@ -2674,11 +2775,13 @@ class _StudioPageState extends State<StudioPage> {
                 ),
               ),
             ),
-            Tooltip(
-              message: 'Save the 3D view as a PNG',
-              child: Semantics(
-                label: 'Save 3D preview image',
-                button: true,
+            Semantics(
+              label: 'Save 3D preview image',
+              button: true,
+              container: true,
+              excludeSemantics: true,
+              child: Tooltip(
+                message: 'Save the 3D view as a PNG',
                 child: TextButton.icon(
                   onPressed: (_savingPreview || !has3dViewer)
                       ? null
@@ -2703,6 +2806,49 @@ class _StudioPageState extends State<StudioPage> {
                 ),
               ),
             ),
+            Semantics(
+              label: _viewerExpanded
+                  ? 'Exit full screen 3D preview'
+                  : 'Full screen 3D preview',
+              button: true,
+              container: true,
+              excludeSemantics: true,
+              child: Tooltip(
+                message: _viewerExpanded ? 'Exit full screen' : 'Full screen',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: _toggleFullscreen,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _viewerExpanded
+                              ? Icons.fullscreen_exit
+                              : Icons.fullscreen,
+                          size: 20,
+                          color: Colors.white70,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _viewerExpanded ? 'EXIT' : 'FULL',
+                          style: const TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8,
+                            color: Colors.white70,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -2713,11 +2859,13 @@ class _StudioPageState extends State<StudioPage> {
     final selected = _cameraView == view;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 3),
-      child: Tooltip(
-        message: tooltip,
-        child: Semantics(
-          label: tooltip,
-          button: true,
+      child: Semantics(
+        label: tooltip,
+        button: true,
+        container: true,
+        excludeSemantics: true,
+        child: Tooltip(
+          message: tooltip,
           child: InkWell(
             borderRadius: BorderRadius.circular(7),
             onTap: () => _setCameraView(view),

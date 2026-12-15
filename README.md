@@ -23,11 +23,14 @@ templates.
    body panels carry the artwork and the shut lines stay clean.
 5. **Edit** — text, logo and freehand brush layers on top of the generated
    artwork, with undo/redo, visibility and opacity per layer. Text and logos
-   are dragged straight onto position on the preview.
+   are dragged straight onto position on the preview. In a fresh studio,
+   tapping Draw, Text, Logo or Layers starts a blank canvas on demand instead
+   of answering with a "start blank first" toast.
 6. **Preview in 3D** — the vehicle model with the wrap on its body, rotatable
    and zoomable, with camera presets (3/4, front, side, rear), auto-rotate,
-   reset and **SAVE IMAGE** for a shareable PNG. Two tabs only: the flat 2D
-   print file and the 3D car.
+   reset, **SAVE IMAGE** for a shareable PNG and a **FULL** screen toggle that
+   gives the stage the whole window. Two tabs only: the flat 2D print file and
+   the 3D car.
 7. **Export** — a PNG that satisfies every requirement of Tesla's Paint Shop,
    layer stack included, plus a built-in guide for the Tesla app and USB
    upload steps.
@@ -122,10 +125,14 @@ adds nothing next to the 3D car.
   to ~17 m, so the viewer auto-framed a tiny car in a black void and painted
   light wedges over the stage.
 - The 3D toolbar exposes named camera views (`3/4`, `front`, `side`, `rear`),
-  auto-rotate, reset and **SAVE IMAGE**, which downloads the current view as a
-  PNG. `web/viewer.js` bridges those controls to `<model-viewer>`. The vendored
-  `model-viewer.min.js` has its default Draco URL rewritten to `vendor/draco/`
-  so the decoder is served from this site, never from Google's CDN.
+  auto-rotate, reset, **SAVE IMAGE** (downloads the current view as a PNG) and
+  **FULL** (hides the designer chrome until EXIT). `web/viewer.js` bridges
+  those controls to `<model-viewer>`; `buildModelViewer` keeps the viewer
+  future and the `HtmlElementView` stable across rebuilds, otherwise every
+  toolbar tap reloaded the model and reset the camera to the default view.
+  The vendored `model-viewer.min.js` has its default Draco URL rewritten to
+  `vendor/draco/` so the decoder is served from this site, never from Google's
+  CDN.
 - The preview runs in the browser build only. It uses the
   `<model-viewer>` element, which is downloaded when the 3D tab is opened
   together with its Draco decoder (`web/vendor/`), so neither the home page nor
