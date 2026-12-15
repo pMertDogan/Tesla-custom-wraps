@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
 import '../models/tesla_model.dart';
+import '../models/wrap_design.dart';
 import '../services/vehicle_service.dart';
 import 'gallery_page.dart';
 import 'studio_page.dart';
@@ -106,6 +107,47 @@ class HomePage extends StatelessWidget {
     );
   }
 
+  static void _openStudioWithDesign(
+    BuildContext context,
+    TeslaModel vehicle,
+    WrapDesign design,
+  ) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => StudioPage(vehicle: vehicle, initialDesign: design),
+      ),
+    );
+  }
+
+  /// Loads [assetPath] for [vehicle] and opens it in the studio.
+  ///
+  /// The ready-made path: no generation, no API key. Failures surface as a
+  /// short message instead of a dead tap.
+  static Future<void> _openPreset(
+    BuildContext context,
+    TeslaModel vehicle,
+    String assetPath,
+  ) async {
+    try {
+      final design = await loadPresetDesign(vehicle, assetPath);
+      if (!context.mounted) return;
+      _openStudioWithDesign(context, vehicle, design);
+    } on Object catch (error) {
+      debugPrint('Preset load failed: $error');
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Could not load that design. Try another one.'),
+            duration: Duration(seconds: 3),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    }
+  }
+
   Widget _buildFeaturedSection(
     BuildContext context,
     List<TeslaModel> vehicles,
@@ -152,7 +194,7 @@ class HomePage extends StatelessWidget {
               ),
               SizedBox(height: compact ? 16 : 24),
               Text(
-                'Generate unique Tesla wraps using state-of-the-art AI.',
+                'Pick a ready-made wrap, preview it on the car in 3D, make it yours — or design your own from scratch.',
                 style: TextStyle(
                   color: Colors.white70,
                   fontSize: compact ? 15 : 22,
@@ -207,7 +249,7 @@ class HomePage extends StatelessWidget {
                       ),
                     ),
                     child: Text(
-                      'VIEW GALLERY',
+                      'READY-MADE WRAPS',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: compact ? 15 : 18,
@@ -315,9 +357,12 @@ class HomePage extends StatelessWidget {
   }
 
   Widget _buildGallerySection(BuildContext context, List<TeslaModel> vehicles) {
-    final galleryImages = <String>[
-      for (final vehicle in vehicles.take(3))
-        ...vehicle.exampleWraps.take(3),
+    // One strong preset per vehicle family so the home page shows variety
+    // without re-decoding every example on load.
+    final presets = <({TeslaModel vehicle, String path})>[
+      for (final vehicle in vehicles)
+        if (vehicle.exampleWraps.isNotEmpty)
+          (vehicle: vehicle, path: _featuredPresetPath(vehicle)),
     ];
 
     return Column(
@@ -330,7 +375,7 @@ class HomePage extends StatelessWidget {
             children: [
               const Flexible(
                 child: Text(
-                  'COMMUNITY GALLERY',
+                  'READY-MADE WRAPS',
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: Colors.white,
@@ -345,6 +390,13 @@ class HomePage extends StatelessWidget {
                 child: const Text('SEE ALL'),
               ),
             ],
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(32, 0, 32, 16),
+          child: Text(
+            'Tap any design to open it on the car in the studio.',
+            style: TextStyle(color: Colors.white54, fontSize: 14),
           ),
         ),
         Padding(
@@ -366,9 +418,9 @@ class HomePage extends StatelessWidget {
                   mainAxisSpacing: 24,
                   childAspectRatio: 1,
                 ),
-                itemCount: galleryImages.length,
+                itemCount: presets.length,
                 itemBuilder: (context, index) =>
-                    _buildGalleryTile(context, galleryImages[index]),
+                    _buildGalleryTile(context, presets[index]),
               );
             },
           ),
@@ -377,55 +429,78 @@ class HomePage extends StatelessWidget {
     );
   }
 
-  Widget _buildGalleryTile(BuildContext context, String assetPath) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Image.asset(assetPath, fit: BoxFit.cover),
-          Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-                colors: [
-                  Colors.black.withAlpha(153),
-                  Colors.transparent,
-                ],
-              ),
-            ),
-          ),
-          Positioned(
-            bottom: 4,
-            left: 4,
-            child: Tooltip(
-              message: 'Like this design',
-              child: Semantics(
-                label: 'Like design',
-                button: true,
-                child: IconButton(
-                  icon: const Icon(
-                    Icons.favorite_border,
-                    color: Colors.white70,
+  /// Picks the strongest preset for [vehicle]: a well-known hero design if
+  /// Tesla ships it for this vehicle, otherwise the first example.
+  static String _featuredPresetPath(TeslaModel vehicle) {
+    const heroes = ['Camo_Blue.png', 'Camo.png', 'Cosmic_Burst.png'];
+    for (final name in heroes) {
+      final path = '${vehicle.folder}/example/$name';
+      if (vehicle.exampleWraps.contains(path)) return path;
+    }
+    return vehicle.exampleWraps.first;
+  }
+
+  Widget _buildGalleryTile(
+    BuildContext context,
+    ({TeslaModel vehicle, String path}) preset,
+  ) {
+    final name = preset.path.split('/').last.replaceAll('.png', '').replaceAll('_', ' ');
+    return Tooltip(
+      message: 'Open ${preset.vehicle.name} - $name in the studio',
+      child: Semantics(
+        label: 'Open ${preset.vehicle.name} wrap $name in studio',
+        button: true,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => _openPreset(context, preset.vehicle, preset.path),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.asset(preset.path, fit: BoxFit.cover),
+                Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.bottomCenter,
+                      end: Alignment.topCenter,
+                      colors: [
+                        Colors.black.withAlpha(153),
+                        Colors.transparent,
+                      ],
+                    ),
                   ),
-                  onPressed: () {
-                    ScaffoldMessenger.of(context)
-                      ..hideCurrentSnackBar()
-                      ..showSnackBar(
-                        const SnackBar(
-                          content: Text('Added to your favorites!'),
-                          duration: Duration(seconds: 2),
-                          behavior: SnackBarBehavior.floating,
-                          width: 250,
-                        ),
-                      );
-                  },
                 ),
-              ),
+                Positioned(
+                  bottom: 8,
+                  left: 10,
+                  right: 10,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      const Icon(
+                        Icons.play_circle_outline,
+                        color: Colors.white70,
+                        size: 18,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }

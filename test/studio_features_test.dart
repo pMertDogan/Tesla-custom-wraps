@@ -5,6 +5,7 @@ import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tesla_custom_wraps/models/tesla_model.dart';
+import 'package:tesla_custom_wraps/screens/gallery_page.dart';
 import 'package:tesla_custom_wraps/screens/studio_page.dart';
 import 'package:tesla_custom_wraps/services/ai_service.dart';
 import 'package:tesla_custom_wraps/services/prompt_builder.dart';
@@ -142,7 +143,7 @@ void main() {
     await tester.tap(find.byTooltip('Text'));
     await tester.pumpAndSettle();
     expect(
-      find.text('Generate a design first, then add layers.'),
+      find.text('Pick a ready-made wrap or start blank, then add layers.'),
       findsOneWidget,
     );
 
@@ -174,6 +175,52 @@ void main() {
     await tester.tap(find.byTooltip('Redo'));
     await tester.pumpAndSettle();
     expect(state.layersFor(design.id), hasLength(1));
+  });
+
+  testWidgets('a preset design opens loaded and exports', (tester) async {
+    final state = AppState(aiService: AiService());
+    await state.load();
+
+    final vehicle = VehicleService.getVehicles()
+        .firstWhere((v) => v.id == 'model3');
+    final preset = await loadPresetDesign(
+      vehicle,
+      '${vehicle.folder}/example/Cosmic_Burst.png',
+    );
+
+    // Open the studio the way the gallery does: with the preset already
+    // loaded as the starting design.
+    await tester.pumpWidget(
+      AppScope(
+        state: state,
+        child: MaterialApp(
+          home: StudioPage(vehicle: vehicle, initialDesign: preset),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('PICK A READY-MADE WRAP OR START BLANK'), findsNothing);
+    expect(find.byTooltip('Text'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Text'));
+    await tester.pumpAndSettle();
+    expect(find.text('ADD TEXT'), findsOneWidget);
+  });
+
+  testWidgets('start blank creates an editable design', (tester) async {
+    final state = AppState(aiService: AiService());
+    await state.load();
+
+    await _pumpStudio(tester, state);
+
+    await tester.ensureVisible(find.bySemanticsLabel('Start blank canvas'));
+    await tester.tap(find.bySemanticsLabel('Start blank canvas'));
+    await tester.pumpAndSettle();
+
+    expect(state.history, hasLength(1));
+    expect(state.history.first.prompt, 'Blank canvas');
+    expect(find.text('PICK A READY-MADE WRAP OR START BLANK'), findsNothing);
   });
 
   testWidgets('the layer panel toggles visibility and deletes', (tester) async {

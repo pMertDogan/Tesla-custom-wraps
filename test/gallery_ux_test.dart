@@ -8,7 +8,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('HomePage Gallery items have Tooltips and Semantics for Like action', (
+  testWidgets('HomePage ready-made tiles open in the studio', (
     WidgetTester tester,
   ) async {
     // Increase screen size to avoid overflows and ensure all widgets are in view
@@ -23,20 +23,17 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: HomePage()));
     await tester.pumpAndSettle();
 
-    // The gallery sits below the hero and the vehicle carousel, so it has to
-    // be scrolled into view before the lazily built tiles exist.
+    // The ready-made section sits below the hero and the vehicle carousel,
+    // so it has to be scrolled into view before the tiles exist.
     await tester.drag(find.byType(SingleChildScrollView), const Offset(0, -1600));
     await tester.pumpAndSettle();
 
-    // Check Like buttons in gallery
-    expect(find.byTooltip('Like this design'), findsAtLeastNWidgets(1));
-    expect(find.bySemanticsLabel('Like design'), findsAtLeastNWidgets(1));
-
-    // Test SnackBar on click
-    await tester.tap(find.byTooltip('Like this design').first);
-    await tester.pumpAndSettle();
-
-    expect(find.text('Added to your favorites!'), findsOneWidget);
+    // Tiles are actions that open a preset in the studio, not decoration.
+    expect(find.byTooltip('Like this design'), findsNothing);
+    expect(
+      find.bySemanticsLabel(RegExp(r'Open .* wrap .* in studio')),
+      findsAtLeastNWidgets(1),
+    );
 
     handle.dispose();
   });

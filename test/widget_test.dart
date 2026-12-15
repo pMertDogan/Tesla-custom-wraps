@@ -61,7 +61,7 @@ void main() {
     await tester.pumpWidget(_host(const GalleryPage()));
     await tester.pumpAndSettle();
 
-    expect(find.text('WRAP GALLERY'), findsOneWidget);
+    expect(find.text('READY-MADE WRAPS'), findsOneWidget);
     expect(find.byType(Image), findsWidgets);
   });
 

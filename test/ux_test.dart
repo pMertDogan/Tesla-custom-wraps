@@ -186,7 +186,7 @@ void main() {
 
     // The design view tells the user what to do and offers the opacity
     // control that fades the artwork.
-    expect(find.text('GENERATE A DESIGN TO BEGIN'), findsOneWidget);
+    expect(find.text('PICK A READY-MADE WRAP OR START BLANK'), findsOneWidget);
     expect(find.byTooltip('Adjust Opacity'), findsOneWidget);
 
     // Two views, not four: the UV atlas and the reference render used to have
@@ -201,7 +201,7 @@ void main() {
     // slider would do nothing, because the texture is baked into the model.
     await tester.tap(find.widgetWithText(ChoiceChip, '3D'));
     await tester.pumpAndSettle();
-    expect(find.text('GENERATE A DESIGN TO BEGIN'), findsNothing);
+    expect(find.text('PICK A READY-MADE WRAP OR START BLANK'), findsNothing);
     expect(find.byTooltip('Adjust Opacity'), findsNothing);
 
     // The zoom control applies to every view, so it stays.
@@ -236,7 +236,7 @@ void main() {
     await tester.tap(export);
     await tester.pump();
     expect(
-      find.text('Generate a design first, then export it.'),
+      find.text('Pick a ready-made wrap or start blank, then export it.'),
       findsOneWidget,
     );
   });

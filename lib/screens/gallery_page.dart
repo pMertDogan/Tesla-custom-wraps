@@ -1,11 +1,20 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 
 import '../core/theme.dart';
 import '../models/tesla_model.dart';
+import '../models/wrap_design.dart';
 import '../services/vehicle_service.dart';
 import 'studio_page.dart';
 
-/// Browses the wrap designs Tesla ships with, grouped by vehicle.
+/// Browses the ready-made wrap designs shipped with the app, grouped by
+/// vehicle.
+///
+/// Tapping a design opens it in the studio already loaded — preview it on
+/// the car in 3D, tweak it with layers, or export it as-is. No generation
+/// (and no API key) is needed just to use a preset.
 class GalleryPage extends StatefulWidget {
   /// Creates the gallery.
   const GalleryPage({super.key});
@@ -16,6 +25,12 @@ class GalleryPage extends StatefulWidget {
 
 class _GalleryPageState extends State<GalleryPage> {
   String? _selectedVehicleId;
+
+  /// Asset paths whose bytes are still being loaded into the studio.
+  ///
+  /// Keyed by tile so the tapped tile can show progress instead of the whole
+  /// page blocking.
+  final Set<String> _loading = <String>{};
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +55,7 @@ class _GalleryPageState extends State<GalleryPage> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         title: const Text(
-          'WRAP GALLERY',
+          'READY-MADE WRAPS',
           style: TextStyle(letterSpacing: 2),
         ),
         actions: [
@@ -55,6 +70,13 @@ class _GalleryPageState extends State<GalleryPage> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
+            child: Text(
+              'Pick a design to open it on the car. Then tweak it or export it.',
+              style: TextStyle(color: Colors.white54, fontSize: 13),
+            ),
+          ),
           SizedBox(
             height: 56,
             child: ListView(
@@ -87,7 +109,11 @@ class _GalleryPageState extends State<GalleryPage> {
                     itemCount: entries.length,
                     itemBuilder: (context, index) {
                       final entry = entries[index];
-                      return _GalleryTile(entry: entry);
+                      return _GalleryTile(
+                        entry: entry,
+                        loading: _loading.contains(entry.assetPath),
+                        onTap: () => _openPreset(entry),
+                      );
                     },
                   ),
           ),
@@ -114,6 +140,53 @@ class _GalleryPageState extends State<GalleryPage> {
       ),
     );
   }
+
+  /// Loads [entry]'s bytes and opens them in the studio for its vehicle.
+  Future<void> _openPreset(_GalleryEntry entry) async {
+    if (_loading.contains(entry.assetPath)) return;
+    setState(() => _loading.add(entry.assetPath));
+    try {
+      final data = await rootBundle.load(entry.assetPath);
+      final bytes = data.buffer.asUint8List();
+      if (!mounted) return;
+
+      final label = entry.label;
+      final design = WrapDesign(
+        id: 'preset_${entry.vehicle.id}_${entry.fileName}',
+        modelId: entry.vehicle.id,
+        prompt: label,
+        bytes: bytes,
+        mimeType: 'image/png',
+        providerId: 'preset',
+        createdAt: DateTime.now(),
+      );
+
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => StudioPage(
+            vehicle: entry.vehicle,
+            initialDesign: design,
+          ),
+        ),
+      );
+    } on Object catch (error) {
+      debugPrint('Preset load failed: $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('Could not load "${entry.label}".'),
+              backgroundColor: StudioColors.surfaceHigh,
+              duration: const Duration(seconds: 3),
+            ),
+          );
+      }
+    } finally {
+      if (mounted) setState(() => _loading.remove(entry.assetPath));
+    }
+  }
 }
 
 class _GalleryEntry {
@@ -121,32 +194,34 @@ class _GalleryEntry {
 
   final TeslaModel vehicle;
   final String assetPath;
+
+  String get fileName => assetPath.split('/').last;
+
+  /// Human readable design name, e.g. `Camo_Blue.png` -> `Camo Blue`.
+  String get label => fileName.replaceAll('.png', '').replaceAll('_', ' ');
 }
 
 class _GalleryTile extends StatelessWidget {
-  const _GalleryTile({required this.entry});
+  const _GalleryTile({
+    required this.entry,
+    required this.loading,
+    required this.onTap,
+  });
 
   final _GalleryEntry entry;
+  final bool loading;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final fileName = entry.assetPath.split('/').last;
-
     return Tooltip(
-      message: '${entry.vehicle.name} - $fileName',
+      message: 'Open ${entry.vehicle.name} - ${entry.label} in the studio',
       child: Semantics(
-        label: '${entry.vehicle.name} wrap $fileName',
+        label: 'Open ${entry.vehicle.name} wrap ${entry.label} in studio',
         button: true,
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
-          onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => StudioPage(vehicle: entry.vehicle),
-              ),
-            );
-          },
+          onTap: loading ? null : onTap,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(12),
             child: Stack(
@@ -169,15 +244,33 @@ class _GalleryTile extends StatelessWidget {
                   bottom: 8,
                   left: 10,
                   right: 10,
-                  child: Text(
-                    fileName.replaceAll('.png', '').replaceAll('_', ' '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          entry.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      if (loading)
+                        const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      else
+                        const Icon(
+                          Icons.play_circle_outline,
+                          color: Colors.white70,
+                          size: 18,
+                        ),
+                    ],
                   ),
                 ),
               ],
@@ -187,4 +280,28 @@ class _GalleryTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Loads a preset asset as a [WrapDesign] for [vehicle].
+///
+/// Shared by the gallery and any other surface that offers ready-made wraps
+/// (home hero, vehicle cards) so every entry point behaves identically:
+/// load bytes, hand them to the studio as the starting design.
+Future<WrapDesign> loadPresetDesign(
+  TeslaModel vehicle,
+  String assetPath,
+) async {
+  final data = await rootBundle.load(assetPath);
+  final Uint8List bytes = data.buffer.asUint8List();
+  final fileName = assetPath.split('/').last;
+  final label = fileName.replaceAll('.png', '').replaceAll('_', ' ');
+  return WrapDesign(
+    id: 'preset_${vehicle.id}_$fileName',
+    modelId: vehicle.id,
+    prompt: label,
+    bytes: bytes,
+    mimeType: 'image/png',
+    providerId: 'preset',
+    createdAt: DateTime.now(),
+  );
 }

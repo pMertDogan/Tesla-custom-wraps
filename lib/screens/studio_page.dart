@@ -42,8 +42,15 @@ class StudioPage extends StatefulWidget {
   /// The vehicle the wrap is designed for.
   final TeslaModel vehicle;
 
+  /// Optional ready-made wrap to open with, e.g. picked from the gallery.
+  ///
+  /// When set, the studio loads those bytes as the starting design so the
+  /// user can preview it on the car, tweak it with layers and export it
+  /// without generating anything.
+  final WrapDesign? initialDesign;
+
   /// Creates the studio.
-  const StudioPage({super.key, required this.vehicle});
+  const StudioPage({super.key, required this.vehicle, this.initialDesign});
 
   @override
   State<StudioPage> createState() => _StudioPageState();
@@ -111,6 +118,12 @@ class _StudioPageState extends State<StudioPage> {
   @override
   void initState() {
     super.initState();
+    final initial = widget.initialDesign;
+    if (initial != null) {
+      _design = initial;
+      _layersDesignId = initial.id;
+      _promptController.text = initial.prompt;
+    }
     _loadTemplate();
   }
 
@@ -255,6 +268,68 @@ class _StudioPageState extends State<StudioPage> {
     _promptController.text = idea.concept;
   }
 
+  /// Loads a preset design (gallery pick) into the studio.
+  ///
+  /// Loads the asset bytes, conforms them to this vehicle's template and
+  /// makes the result the active design, ready for 3D preview and export.
+  ///
+  /// Returns false (and notifies) when the asset cannot be loaded or decoded.
+  Future<bool> loadPreset(String assetPath, String label) async {
+    try {
+      final data = await rootBundle.load(assetPath);
+      final bytes = data.buffer.asUint8List();
+      final design = await _conform(bytes, label);
+      if (!mounted) return false;
+      _loadReadyDesign(design);
+      _notify('Preset "$label" loaded. Try the 3D tab, then export.');
+      return true;
+    } on Object catch (error) {
+      debugPrint('Preset load failed: $error');
+      if (mounted) _notify('Could not load preset "$label".');
+      return false;
+    }
+  }
+
+  /// Starts a blank canvas the user can draw, text and logo onto.
+  Future<void> _startBlankCanvas() async {
+    final bytes = _templateBytes;
+    if (bytes == null) {
+      _notify('Template still loading. Try again in a moment.');
+      return;
+    }
+    final design = await _conform(bytes, 'Blank canvas');
+    if (!mounted) return;
+    _loadReadyDesign(design);
+    _notify('Blank canvas ready. Use Draw, Text or Logo to make it yours.');
+  }
+
+  /// Loads a ready-made wrap (gallery preset or blank canvas) into the
+  /// studio.
+  ///
+  /// Registers it in the session history so it survives the history-strip
+  /// filtering, then makes it the active design. Template conforming happens
+  /// in [_selectDesign] callers via [_conform]; presets are loaded already
+  /// template-sized, blank canvases come from the edited template.
+  void _loadReadyDesign(WrapDesign design) {
+    final state = AppScope.read(context);
+    if (!state.history.any((d) => d.id == design.id)) {
+      state.addDesign(design);
+    }
+    if (!mounted) return;
+    setState(() {
+      _design = design;
+      _layersDesignId = design.id;
+      _layers = List.of(state.layersFor(design.id));
+      _undo.clear();
+      _redo.clear();
+      _drawing = false;
+      _mode = PreviewMode.design;
+      if (_promptController.text.trim().isEmpty) {
+        _promptController.text = design.prompt;
+      }
+    });
+  }
+
   /// Crops the design to the vehicle template and clips it to the panels.
   Future<WrapDesign> _conform(Uint8List bytes, String concept) async {
     final state = AppScope.read(context);
@@ -344,7 +419,7 @@ class _StudioPageState extends State<StudioPage> {
 
   Future<void> _addTextLayer() async {
     if (_design == null) {
-      _notify('Generate a design first, then add layers.');
+      _notify('Pick a ready-made wrap or start blank, then add layers.');
       return;
     }
     final layer = await _showTextDialog();
@@ -354,7 +429,7 @@ class _StudioPageState extends State<StudioPage> {
 
   Future<void> _addLogoLayer() async {
     if (_design == null) {
-      _notify('Generate a design first, then add layers.');
+      _notify('Pick a ready-made wrap or start blank, then add layers.');
       return;
     }
     final picked = await pickImage();
@@ -414,7 +489,7 @@ class _StudioPageState extends State<StudioPage> {
   Future<void> _export() async {
     final design = _design;
     if (design == null) {
-      _notify('Generate a design first, then export it.');
+      _notify('Pick a ready-made wrap or start blank, then export it.');
       return;
     }
 
@@ -746,6 +821,27 @@ class _StudioPageState extends State<StudioPage> {
           ),
           const SizedBox(height: 10),
           Tooltip(
+            message: 'Start from a blank canvas instead of generating',
+            child: Semantics(
+              label: 'Start blank canvas',
+              button: true,
+              child: OutlinedButton.icon(
+                onPressed: _isGenerating ? null : _startBlankCanvas,
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('START BLANK'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.white24),
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Tooltip(
             message: 'Invent a style and a concept, then generate',
             child: Semantics(
               label: 'Surprise me with a wrap',
@@ -1022,7 +1118,7 @@ class _StudioPageState extends State<StudioPage> {
 
   void _toggleDrawing() {
     if (_design == null) {
-      _notify('Generate a design first, then draw on it.');
+      _notify('Pick a ready-made wrap or start blank, then draw on it.');
       return;
     }
     setState(() {
@@ -1136,7 +1232,7 @@ class _StudioPageState extends State<StudioPage> {
 
   Future<void> _showLayers() async {
     if (_design == null) {
-      _notify('Generate a design first, then add layers.');
+      _notify('Pick a ready-made wrap or start blank, then add layers.');
       return;
     }
 
@@ -1313,7 +1409,7 @@ class _StudioPageState extends State<StudioPage> {
             bottom: 20,
             child: Chip(
               label: Text(
-                'GENERATE A DESIGN TO BEGIN',
+                'PICK A READY-MADE WRAP OR START BLANK',
                 style: TextStyle(color: Colors.white70),
               ),
               backgroundColor: Colors.white12,
