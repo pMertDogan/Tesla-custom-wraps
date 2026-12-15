@@ -10,14 +10,16 @@ import 'model_viewer_stub.dart'
 
 /// Builds the URL the 3D view loads the vehicle model from.
 ///
-/// The compressed models live in `web/models/` rather than in the asset
+/// The compressed models live in `web/models/v2/` (versioned path:
+/// the unversioned URL shipped with an `immutable` cache header, which
+/// pinned the broken red-glass GLBs in browsers for a year) rather than in the asset
 /// bundle: the originals are 71 MB, the compressed set is 19 MB, and only the
 /// browser build has a viewer. Every platform reaches them through the same
 /// relative URL.
 String? vehicleModelUrl(TeslaModel model) {
   final path = model.glbPath;
   if (path == null || path.isEmpty) return null;
-  return 'models/${path.split('/').last}';
+  return 'models/v2/${path.split('/').last}';
 }
 
 /// Whether this build can embed the 3D viewer at all.
