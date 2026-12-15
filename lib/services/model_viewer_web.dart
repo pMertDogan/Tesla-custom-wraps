@@ -23,10 +23,7 @@ Future<void> _ensureViewer() async {
 /// instantiated from Dart, and `web/viewer.js` hands it the model through an
 /// object URL. The first frame waits for the viewer bundle, which is fetched
 /// on demand rather than shipped in `index.html`.
-Widget buildModelViewer({
-  required Uint8List modelBytes,
-  double? height,
-}) {
+Widget buildModelViewer({required Uint8List modelBytes, double? height}) {
   return SizedBox(
     height: height,
     child: FutureBuilder<void>(
@@ -42,9 +39,7 @@ Widget buildModelViewer({
           );
         }
         if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(
-            child: CircularProgressIndicator(strokeWidth: 2),
-          );
+          return const Center(child: CircularProgressIndicator(strokeWidth: 2));
         }
         return HtmlElementView.fromTagName(
           tagName: 'model-viewer',
@@ -52,11 +47,7 @@ Widget buildModelViewer({
             // `is` on a JS interop type is not platform-consistent; `isA`
             // asks the browser instead.
             if (element.isA<JSObject>()) {
-              _attach(
-                element as JSObject,
-                modelBytes.toJS,
-                'transparent'.toJS,
-              );
+              _attach(element as JSObject, modelBytes.toJS, 'transparent'.toJS);
             }
           },
         );

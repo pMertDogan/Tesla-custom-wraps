@@ -17,7 +17,9 @@ Uint8List _tinyGlb({bool wrapUvs = false}) {
   final json = {
     'asset': {'version': '2.0'},
     'scenes': [
-      {'nodes': [0]},
+      {
+        'nodes': [0],
+      },
     ],
     'scene': 0,
     'nodes': [
@@ -27,10 +29,7 @@ Uint8List _tinyGlb({bool wrapUvs = false}) {
       {
         'primitives': [
           {
-            'attributes': {
-              'POSITION': 0,
-              if (wrapUvs) 'TEXCOORD_1': 1,
-            },
+            'attributes': {'POSITION': 0, if (wrapUvs) 'TEXCOORD_1': 1},
             'material': 0,
           },
         ],
@@ -39,11 +38,15 @@ Uint8List _tinyGlb({bool wrapUvs = false}) {
     'materials': [
       {
         'name': 'carpaint',
-        'pbrMetallicRoughness': {'baseColorFactor': [1, 0, 0, 1]},
+        'pbrMetallicRoughness': {
+          'baseColorFactor': [1, 0, 0, 1],
+        },
       },
       {
         'name': 'glass',
-        'pbrMetallicRoughness': {'baseColorFactor': [0, 0, 1, 1]},
+        'pbrMetallicRoughness': {
+          'baseColorFactor': [0, 0, 1, 1],
+        },
       },
     ],
     'accessors': [
@@ -174,17 +177,11 @@ void main() {
 
       // Without baked wrap coordinates the texture is sampled through the
       // author's UV set, which is the old, coarser behaviour.
-      expect(
-        (pbr['baseColorTexture'] as Map)['texCoord'],
-        0,
-      );
+      expect((pbr['baseColorTexture'] as Map)['texCoord'], 0);
 
       // The trim material keeps its own colour.
       final trim = (json['materials'] as List)[1] as Map;
-      expect(
-        (trim['pbrMetallicRoughness'] as Map)['baseColorTexture'],
-        isNull,
-      );
+      expect((trim['pbrMetallicRoughness'] as Map)['baseColorTexture'], isNull);
 
       // The image is reachable through the binary chunk.
       final view = (json['bufferViews'] as List).last as Map;
@@ -198,15 +195,14 @@ void main() {
     test('samples the wrap through the baked coordinate set', () {
       final patched = GlbMaterialOverride.applyWrapTexture(
         _tinyGlb(wrapUvs: true),
-        texture: img.encodePng(
-          img.Image(width: 4, height: 4, numChannels: 4),
-        ),
+        texture: img.encodePng(img.Image(width: 4, height: 4, numChannels: 4)),
         mimeType: 'image/png',
       )!;
 
       final json = _json(patched);
-      final pbr = ((json['materials'] as List).first as Map)
-          ['pbrMetallicRoughness'] as Map;
+      final pbr =
+          ((json['materials'] as List).first as Map)['pbrMetallicRoughness']
+              as Map;
       expect((pbr['baseColorTexture'] as Map)['texCoord'], 1);
       expect(GlbMaterialOverride.usesWrapCoordinates(json), isTrue);
       expect(
@@ -224,9 +220,12 @@ void main() {
       for (final file in directory.listSync().whereType<File>()) {
         if (!file.path.endsWith('.glb')) continue;
         expect(
-          GlbMaterialOverride.usesWrapCoordinates(_json(file.readAsBytesSync())),
+          GlbMaterialOverride.usesWrapCoordinates(
+            _json(file.readAsBytesSync()),
+          ),
           isTrue,
-          reason: '${file.path} has no ${GlbMaterialOverride.wrapUvSet} '
+          reason:
+              '${file.path} has no ${GlbMaterialOverride.wrapUvSet} '
               'attribute; run tool/compress_models.sh',
         );
       }
@@ -236,9 +235,7 @@ void main() {
       final glb = _tinyGlb();
       final patched = GlbMaterialOverride.applyWrapTexture(
         glb,
-        texture: img.encodePng(
-          img.Image(width: 2, height: 2, numChannels: 4),
-        ),
+        texture: img.encodePng(img.Image(width: 2, height: 2, numChannels: 4)),
         mimeType: 'image/png',
       )!;
 
@@ -267,8 +264,9 @@ void main() {
 
       for (final file in directory.listSync().whereType<File>()) {
         if (!file.path.endsWith('.glb')) continue;
-        final materials =
-            GlbMaterialOverride.paintMaterials(file.readAsBytesSync());
+        final materials = GlbMaterialOverride.paintMaterials(
+          file.readAsBytesSync(),
+        );
         expect(
           materials,
           isNotEmpty,
@@ -298,10 +296,9 @@ void main() {
     });
 
     test('the compressed models are small enough to deploy', () {
-      final files = Directory('web/models')
-          .listSync()
-          .whereType<File>()
-          .where((file) => file.path.endsWith('.glb'));
+      final files = Directory('web/models').listSync().whereType<File>().where(
+        (file) => file.path.endsWith('.glb'),
+      );
 
       var total = 0;
       for (final file in files) {

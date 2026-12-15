@@ -160,7 +160,11 @@ void main() {
         final cleaned = WrapPromptBuilder.sanitizePatternConcept(
           'wrap for the $vehicle in red',
         );
-        expect(cleaned.contains(vehicle.toLowerCase()), isFalse, reason: vehicle);
+        expect(
+          cleaned.contains(vehicle.toLowerCase()),
+          isFalse,
+          reason: vehicle,
+        );
         expect(cleaned, contains('red'));
       }
     });

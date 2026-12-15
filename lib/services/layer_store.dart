@@ -69,9 +69,7 @@ class LayerStore {
       for (final designId in keys.take(maxDesigns)) {
         final layers = stacks[designId];
         if (layers == null || layers.isEmpty) continue;
-        trimmed[designId] = [
-          for (final layer in layers) _serialisable(layer),
-        ];
+        trimmed[designId] = [for (final layer in layers) _serialisable(layer)];
       }
 
       if (trimmed.isEmpty) {

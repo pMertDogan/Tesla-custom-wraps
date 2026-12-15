@@ -1,3 +1,5 @@
 # Tesla Wrap Studio is a single page app; everything here is public.
 User-agent: *
 Allow: /
+
+Sitemap: https://wraps.763p.me/sitemap.xml

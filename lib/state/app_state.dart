@@ -18,10 +18,10 @@ class AppState extends ChangeNotifier {
     required AiService aiService,
     SettingsService settingsService = const SettingsService(),
     LayerStore layerStore = const LayerStore(),
-  })  : _aiService = aiService,
-        _settingsService = settingsService,
-        _layerStore = layerStore,
-        _settings = AiSettings.empty;
+  }) : _aiService = aiService,
+       _settingsService = settingsService,
+       _layerStore = layerStore,
+       _settings = AiSettings.empty;
 
   /// How many generated designs are kept in the session history.
   static const int historyLimit = 12;

@@ -25,7 +25,8 @@ class SettingsService {
     final storedKey = prefs.getString(_apiKeyKey) ?? '';
 
     return AiSettings(
-      providerId: prefs.getString(_providerIdKey) ?? AiSettings.empty.providerId,
+      providerId:
+          prefs.getString(_providerIdKey) ?? AiSettings.empty.providerId,
       apiKey: persistApiKey ? storedKey : '',
       baseUrlOverride: _nullIfEmpty(prefs.getString(_baseUrlKey)),
       modelOverride: _nullIfEmpty(prefs.getString(_modelKey)),

@@ -63,13 +63,14 @@ Uint8List _templateWithOpenPanel(int size) {
 }
 
 /// Every vehicle that ships a template.
-List<String> _vehicles() => Directory('.')
-    .listSync()
-    .whereType<Directory>()
-    .where((d) => File('${d.path}/template.png').existsSync())
-    .map((d) => d.path.replaceAll('\\', '/'))
-    .toList()
-  ..sort();
+List<String> _vehicles() =>
+    Directory('.')
+        .listSync()
+        .whereType<Directory>()
+        .where((d) => File('${d.path}/template.png').existsSync())
+        .map((d) => d.path.replaceAll('\\', '/'))
+        .toList()
+      ..sort();
 
 /// The outcome of comparing one example wrap with the mask.
 class _ExampleResult {
@@ -93,7 +94,12 @@ class _ExampleResult {
 }
 
 /// Compares one example wrap with the mask of its vehicle.
-_ExampleResult _compare(Uint8List paintable, int width, int height, String path) {
+_ExampleResult _compare(
+  Uint8List paintable,
+  int width,
+  int height,
+  String path,
+) {
   final decoded = img.decodeImage(File(path).readAsBytesSync());
   if (decoded == null) {
     return _ExampleResult(isWrap: false, painted: 0, lost: 0);
@@ -111,10 +117,11 @@ _ExampleResult _compare(Uint8List paintable, int width, int height, String path)
     for (var x = 0; x < image.width; x++) {
       final offset = (y * image.width + x) * 4;
       final alpha = rgba[offset + 3];
-      final luminance = (0.299 * rgba[offset] +
-              0.587 * rgba[offset + 1] +
-              0.114 * rgba[offset + 2])
-          .round();
+      final luminance =
+          (0.299 * rgba[offset] +
+                  0.587 * rgba[offset + 1] +
+                  0.114 * rgba[offset + 2])
+              .round();
       if (alpha < 128 || luminance >= 235) continue;
 
       painted++;
@@ -262,9 +269,7 @@ void main() {
       final template = File('model3-2024-base/template.png');
       expect(template.existsSync(), isTrue);
 
-      final mask = TemplateMasker.buildMask(
-        template.readAsBytesSync(),
-      );
+      final mask = TemplateMasker.buildMask(template.readAsBytesSync());
 
       expect(mask, isNotNull);
       expect(mask!.width, 1024);
@@ -296,12 +301,13 @@ void main() {
         );
         expect(mask, isNotNull, reason: vehicle);
 
-        final examples = Directory('$vehicle/example')
-            .listSync()
-            .whereType<File>()
-            .where((f) => f.path.toLowerCase().endsWith('.png'))
-            .toList()
-          ..sort((a, b) => a.path.compareTo(b.path));
+        final examples =
+            Directory('$vehicle/example')
+                .listSync()
+                .whereType<File>()
+                .where((f) => f.path.toLowerCase().endsWith('.png'))
+                .toList()
+              ..sort((a, b) => a.path.compareTo(b.path));
 
         var wraps = 0;
         var painted = 0;

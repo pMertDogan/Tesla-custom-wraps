@@ -197,10 +197,7 @@ class GlbMaterialOverride {
     });
 
     final imageIndex = images.length;
-    images.add({
-      'bufferView': bufferViewIndex,
-      'mimeType': mimeType,
-    });
+    images.add({'bufferView': bufferViewIndex, 'mimeType': mimeType});
 
     final samplerIndex = samplers.length;
     samplers.add({
@@ -211,10 +208,7 @@ class GlbMaterialOverride {
     });
 
     final textureIndex = textures.length;
-    textures.add({
-      'sampler': samplerIndex,
-      'source': imageIndex,
-    });
+    textures.add({'sampler': samplerIndex, 'source': imageIndex});
 
     final indices = paintMaterialIndices(json);
     final wrapped = materialsWithWrapCoordinates(json);
@@ -230,10 +224,7 @@ class GlbMaterialOverride {
       );
       if (pbr is! Map<String, dynamic>) continue;
 
-      pbr['baseColorTexture'] = {
-        'index': textureIndex,
-        'texCoord': texCoord,
-      };
+      pbr['baseColorTexture'] = {'index': textureIndex, 'texCoord': texCoord};
       // A metal panel would darken the pattern and a glossy one would turn it
       // into a mirror; the preview wants the artwork itself.
       pbr['metallicFactor'] = 0.05;
@@ -245,8 +236,11 @@ class GlbMaterialOverride {
 
     final bin = Uint8List(imageOffset + padding + texture.length)
       ..setRange(0, imageOffset, parsed.bin)
-      ..setRange(imageOffset + padding, imageOffset + padding + texture.length,
-          texture);
+      ..setRange(
+        imageOffset + padding,
+        imageOffset + padding + texture.length,
+        texture,
+      );
 
     // The buffer entry has to cover the new bytes as well.
     final buffers = _listOfMaps(json, 'buffers');
@@ -467,10 +461,7 @@ class _Glb {
   static List<int> _padRight(Uint8List bytes, int fill) {
     final padding = (4 - (bytes.length % 4)) % 4;
     if (padding == 0) return bytes;
-    return [
-      ...bytes,
-      for (var i = 0; i < padding; i++) fill,
-    ];
+    return [...bytes, for (var i = 0; i < padding; i++) fill];
   }
 
   static Object? _decodeJson(Uint8List bytes) {

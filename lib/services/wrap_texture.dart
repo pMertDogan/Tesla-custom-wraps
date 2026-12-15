@@ -26,11 +26,16 @@ class WrapTexture {
   ///
   /// Returns the original bytes when they cannot be decoded, so a caller
   /// always has something to paint with.
-  static Uint8List build(Uint8List artwork, {int maxEdge = WrapTexture.maxEdge}) {
+  static Uint8List build(
+    Uint8List artwork, {
+    int maxEdge = WrapTexture.maxEdge,
+  }) {
     final decoded = img.decodeImage(artwork);
     if (decoded == null) return artwork;
 
-    final largest = decoded.width > decoded.height ? decoded.width : decoded.height;
+    final largest = decoded.width > decoded.height
+        ? decoded.width
+        : decoded.height;
     final resized = largest > maxEdge
         ? img.copyResize(
             decoded,

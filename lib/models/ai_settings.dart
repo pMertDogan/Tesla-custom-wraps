@@ -69,6 +69,7 @@ class AiSettings {
   }
 
   @override
-  String toString() => 'AiSettings(providerId: $providerId, '
+  String toString() =>
+      'AiSettings(providerId: $providerId, '
       'hasApiKey: $hasApiKey)';
 }

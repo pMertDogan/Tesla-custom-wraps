@@ -130,8 +130,10 @@ class WrapCompositor {
     if (logo == null) return;
 
     final targetWidth = (layer.scale * canvas.width).round().clamp(1, 4096);
-    final targetHeight =
-        (logo.height * targetWidth / logo.width).round().clamp(1, 4096);
+    final targetHeight = (logo.height * targetWidth / logo.width).round().clamp(
+      1,
+      4096,
+    );
     var scaled = img.copyResize(
       logo,
       width: targetWidth,

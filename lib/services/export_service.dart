@@ -106,6 +106,63 @@ class WrapExporter {
       RegExp(r'^[A-Za-z0-9_\- ]+$').hasMatch(name) &&
       name.trim() == name;
 
+  /// Validates an exported wrap against every Paint Shop rule.
+  ///
+  /// Tesla silently drops a wrap that breaks any one of these, with no
+  /// explanation — the single most common user complaint. This check makes
+  /// the failure loud and specific instead. A real PNG signature is required
+  /// (a JPEG renamed to .png is the classic silent rejection).
+  ///
+  /// Returns a human-readable problem per broken rule; empty means compliant.
+  static List<String> validatePng(Uint8List bytes, {String? fileName}) {
+    final problems = <String>[];
+
+    const pngSignature = [0x89, 0x50, 0x4E, 0x47];
+    var isPng = bytes.length >= 4;
+    if (isPng) {
+      for (var i = 0; i < 4; i++) {
+        if (bytes[i] != pngSignature[i]) isPng = false;
+      }
+    }
+    if (!isPng) {
+      problems.add('Not a real PNG (Tesla rejects renamed JPEG files)');
+      return problems;
+    }
+
+    if (bytes.length > maxBytes) {
+      problems.add(
+        'File is ${(bytes.length / 1024).round()} KB — Tesla allows at most 1 MB',
+      );
+    }
+
+    final decoded = img.decodeImage(bytes);
+    if (decoded == null) {
+      problems.add('Image could not be decoded');
+      return problems;
+    }
+    if (decoded.width < minDimension || decoded.height < minDimension) {
+      problems.add(
+        'Image is ${decoded.width}x${decoded.height} — Tesla needs at least '
+        '${minDimension}x$minDimension',
+      );
+    }
+    if (decoded.width > maxDimension || decoded.height > maxDimension) {
+      problems.add(
+        'Image is ${decoded.width}x${decoded.height} — Tesla allows at most '
+        '${maxDimension}x$maxDimension',
+      );
+    }
+
+    if (fileName != null && !isValidFileName(fileName)) {
+      problems.add(
+        'File name "$fileName" must be letters, numbers, spaces, - or _ '
+        'and at most $maxFileNameLength characters',
+      );
+    }
+
+    return problems;
+  }
+
   /// Centre crops an image to the aspect ratio of the UV template and scales
   /// it to the template size.
   ///
@@ -180,9 +237,9 @@ class WrapExporter {
     int? quantizedColors;
 
     Uint8List encode() => img.encodePng(
-          mask == null ? working : TemplateMasker.applyMaskToImage(working, mask),
-          level: 6,
-        );
+      mask == null ? working : TemplateMasker.applyMaskToImage(working, mask),
+      level: 6,
+    );
 
     var encoded = encode();
     if (encoded.length > maxBytes) {

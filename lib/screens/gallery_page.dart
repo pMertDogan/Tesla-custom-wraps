@@ -102,10 +102,10 @@ class _GalleryPageState extends State<GalleryPage> {
                     padding: const EdgeInsets.all(20),
                     gridDelegate:
                         const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 260,
-                      crossAxisSpacing: 16,
-                      mainAxisSpacing: 16,
-                    ),
+                          maxCrossAxisExtent: 260,
+                          crossAxisSpacing: 16,
+                          mainAxisSpacing: 16,
+                        ),
                     itemCount: entries.length,
                     itemBuilder: (context, index) {
                       final entry = entries[index];
@@ -164,10 +164,8 @@ class _GalleryPageState extends State<GalleryPage> {
       await Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (context) => StudioPage(
-            vehicle: entry.vehicle,
-            initialDesign: design,
-          ),
+          builder: (context) =>
+              StudioPage(vehicle: entry.vehicle, initialDesign: design),
         ),
       );
     } on Object catch (error) {
@@ -224,56 +222,89 @@ class _GalleryTile extends StatelessWidget {
           onTap: loading ? null : onTap,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(12),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Image.asset(entry.assetPath, fit: BoxFit.cover),
-                Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.bottomCenter,
-                      end: Alignment.topCenter,
-                      colors: [
-                        Colors.black.withAlpha(200),
-                        Colors.transparent,
+            child: Container(
+              decoration: BoxDecoration(
+                color: StudioColors.surfaceHigh,
+                border: Border.all(color: Colors.white24),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Image.asset(
+                    entry.assetPath,
+                    fit: BoxFit.cover,
+                    // Dark templates (stealth/camo) are near-black on near-black:
+                    // the tile border + backing keep them readable as cards.
+                    frameBuilder: (context, child, frame, wasSync) {
+                      if (frame == null) {
+                        return const ColoredBox(color: Color(0xFF1A1A1A));
+                      }
+                      return child;
+                    },
+                  ),
+                  Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.bottomCenter,
+                        end: Alignment.topCenter,
+                        colors: [
+                          Colors.black.withAlpha(200),
+                          Colors.transparent,
+                        ],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    bottom: 8,
+                    left: 10,
+                    right: 10,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                entry.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              Text(
+                                entry.vehicle.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 10,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (loading)
+                          const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        else
+                          const Icon(
+                            Icons.play_circle_outline,
+                            color: Colors.white70,
+                            size: 18,
+                          ),
                       ],
                     ),
                   ),
-                ),
-                Positioned(
-                  bottom: 8,
-                  left: 10,
-                  right: 10,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          entry.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      if (loading)
-                        const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      else
-                        const Icon(
-                          Icons.play_circle_outline,
-                          color: Colors.white70,
-                          size: 18,
-                        ),
-                    ],
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

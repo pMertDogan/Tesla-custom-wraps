@@ -80,10 +80,7 @@ Uint8List _templateWithPanel(int size) {
 void main() {
   group('sanitizeFileName', () {
     test('drops characters Tesla does not accept', () {
-      expect(
-        WrapExporter.sanitizeFileName('Red/Flam*es?v1'),
-        'RedFlamesv1',
-      );
+      expect(WrapExporter.sanitizeFileName('Red/Flam*es?v1'), 'RedFlamesv1');
     });
 
     test('keeps letters, digits, underscores, dashes and spaces', () {
@@ -111,6 +108,49 @@ void main() {
       expect(WrapExporter.isValidFileName('Red/Wrap'), isFalse);
       expect(WrapExporter.isValidFileName('a' * 31), isFalse);
       expect(WrapExporter.isValidFileName(''), isFalse);
+    });
+  });
+
+  group('validatePng (Paint Shop checker)', () {
+    test('accepts a compliant wrap', () {
+      final wrap = WrapExporter.buildPng(
+        _smoothPng(1024, 1024),
+        templateWidth: 1024,
+        templateHeight: 1024,
+        fileName: 'my_wrap',
+      );
+      expect(
+        WrapExporter.validatePng(wrap.bytes, fileName: wrap.fileName),
+        isEmpty,
+      );
+    });
+
+    test('rejects a JPEG renamed to png', () {
+      final jpeg = img.encodeJpg(img.Image(width: 1024, height: 1024));
+      final problems = WrapExporter.validatePng(
+        Uint8List.fromList(jpeg),
+        fileName: 'wrap',
+      );
+      expect(problems.single, contains('Not a real PNG'));
+    });
+
+    test('rejects an oversized file and a bad name', () {
+      final wrap = WrapExporter.buildPng(
+        _smoothPng(1024, 1024),
+        templateWidth: 1024,
+        templateHeight: 1024,
+      );
+      final problems = WrapExporter.validatePng(
+        wrap.bytes,
+        fileName: 'Bad/Name*with*symbols!!',
+      );
+      expect(problems.single, contains('File name'));
+    });
+
+    test('rejects an undersized image', () {
+      final small = img.encodePng(img.Image(width: 256, height: 256));
+      final problems = WrapExporter.validatePng(Uint8List.fromList(small));
+      expect(problems.single, contains('at least'));
     });
   });
 
@@ -210,9 +250,12 @@ void main() {
         mask: mask,
       );
 
-      final a = img.decodePng(raw.bytes)!.getBytes(order: img.ChannelOrder.rgba);
-      final b =
-          img.decodePng(fromMasked.bytes)!.getBytes(order: img.ChannelOrder.rgba);
+      final a = img
+          .decodePng(raw.bytes)!
+          .getBytes(order: img.ChannelOrder.rgba);
+      final b = img
+          .decodePng(fromMasked.bytes)!
+          .getBytes(order: img.ChannelOrder.rgba);
 
       expect(b.length, a.length);
       var differing = 0;

@@ -47,12 +47,7 @@ class GeneratedImage {
   /// price. Cloudflare counts "neurons" per generation.
   final String? units;
 
-  const GeneratedImage(
-    this.bytes,
-    this.mimeType, {
-    this.cost,
-    this.units,
-  });
+  const GeneratedImage(this.bytes, this.mimeType, {this.cost, this.units});
 }
 
 /// Explains a request that never produced a response.
@@ -134,8 +129,9 @@ class AiService {
       );
     }
 
-    final effectiveReference =
-        provider.supportsReferenceImage ? referenceImage : null;
+    final effectiveReference = provider.supportsReferenceImage
+        ? referenceImage
+        : null;
 
     switch (provider.kind) {
       case AiProviderKind.gemini:
@@ -179,8 +175,9 @@ class AiService {
           // A provider that paints a flat pattern has no use for the UV
           // template, and the car outline in it pushes the model towards
           // rendering a car instead of a wrap pattern.
-          referenceImage:
-              provider.followsReferenceLayout ? effectiveReference : null,
+          referenceImage: provider.followsReferenceLayout
+              ? effectiveReference
+              : null,
           width: width,
           height: height,
         );
@@ -295,8 +292,9 @@ class AiService {
 
   /// Scales [source] down so that its longest edge is at most [maxEdge].
   img.Image _resizeToFit(img.Image source, int maxEdge) {
-    final longestEdge =
-        source.width > source.height ? source.width : source.height;
+    final longestEdge = source.width > source.height
+        ? source.width
+        : source.height;
     if (longestEdge <= maxEdge) return source;
 
     if (source.width >= source.height) {
@@ -324,8 +322,9 @@ class AiService {
     final model = _effectiveModel(provider, settings);
     final apiKey = settings.apiKey.trim();
 
-    final uri = Uri.parse('$baseUrl/models/$model:generateContent')
-        .replace(queryParameters: {'key': apiKey});
+    final uri = Uri.parse(
+      '$baseUrl/models/$model:generateContent',
+    ).replace(queryParameters: {'key': apiKey});
 
     final parts = <Map<String, dynamic>>[
       {'text': prompt},
@@ -386,9 +385,9 @@ class AiService {
       throw AiException(
         reason == null
             ? '${provider.label} did not return an image. Try rephrasing your '
-                'description.'
+                  'description.'
             : '${provider.label} declined the request ($reason). Try a '
-                'different description.',
+                  'different description.',
         detail: response.body,
       );
     }
@@ -623,13 +622,8 @@ class AiService {
         if (height != null) 'height': '$height',
         'seed': '${DateTime.now().millisecondsSinceEpoch % 100000}',
       },
-      {
-        'prompt': prompt,
-        'steps': '4',
-      },
-      {
-        'prompt': prompt,
-      },
+      {'prompt': prompt, 'steps': '4'},
+      {'prompt': prompt},
     ];
 
     http.Response? lastResponse;
@@ -737,11 +731,7 @@ class AiService {
     final apiKey = settings.apiKey.trim();
     final uri = _openRouterImagesUri(baseUrl);
 
-    final body = <String, dynamic>{
-      'model': model,
-      'prompt': prompt,
-      'n': 1,
-    };
+    final body = <String, dynamic>{'model': model, 'prompt': prompt, 'n': 1};
 
     // `output_format` is deliberately left out: several OpenRouter models
     // reject it outright, and the exporter re-encodes the result to PNG
@@ -755,19 +745,15 @@ class AiService {
         {
           'type': 'image_url',
           'image_url': {
-            'url': 'data:$referenceMimeType;base64,'
+            'url':
+                'data:$referenceMimeType;base64,'
                 '${base64Encode(referenceImage)}',
           },
         },
       ];
     }
 
-    var response = await _postOpenRouter(
-      uri,
-      apiKey,
-      body,
-      provider: provider,
-    );
+    var response = await _postOpenRouter(uri, apiKey, body, provider: provider);
 
     // Not every model accepts every ratio. When the ratio is rejected we
     // retry once without it and let the exporter crop to the template.
@@ -815,9 +801,7 @@ class AiService {
       final mediaType = first['media_type'];
       return GeneratedImage(
         base64Decode(b64),
-        mediaType is String && mediaType.isNotEmpty
-            ? mediaType
-            : 'image/png',
+        mediaType is String && mediaType.isNotEmpty ? mediaType : 'image/png',
         cost: _extractCost(decoded),
       );
     }
@@ -880,15 +864,13 @@ class AiService {
     final raw = settings.hasBaseUrlOverride
         ? settings.baseUrlOverride!.trim()
         : provider.baseUrl.trim();
-    return raw.endsWith('/')
-        ? raw.substring(0, raw.length - 1)
-        : raw;
+    return raw.endsWith('/') ? raw.substring(0, raw.length - 1) : raw;
   }
 
   String _effectiveModel(AiProvider provider, AiSettings settings) =>
       settings.hasModelOverride
-          ? settings.modelOverride!.trim()
-          : provider.model;
+      ? settings.modelOverride!.trim()
+      : provider.model;
 
   /// Normalises a user supplied base URL into an images endpoint.
   Uri _openAiImagesUri(String baseUrl) {
@@ -977,7 +959,8 @@ class AiService {
     int statusCode,
     Map<String, dynamic>? decoded, {
     String? model,
-  }) {    final providerMessage = _extractProviderMessage(decoded);
+  }) {
+    final providerMessage = _extractProviderMessage(decoded);
     final lower = (providerMessage ?? '').toLowerCase();
 
     if (lower.contains('daily free allocation')) {

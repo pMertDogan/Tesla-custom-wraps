@@ -39,10 +39,7 @@ void main() {
         expect(idea.style.id, 'camo');
         expect(
           idea.concept,
-          anyOf(
-            contains('camouflage'),
-            contains('glass shards'),
-          ),
+          anyOf(contains('camouflage'), contains('glass shards')),
         );
       }
     });

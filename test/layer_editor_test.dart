@@ -71,8 +71,10 @@ void main() {
 
     test('a hidden layer is not drawn', () {
       final base = _canvas(64, 64);
-      final layer = WrapLayer.text(id: 't', text: 'TESLA')
-          .copyWith(visible: false);
+      final layer = WrapLayer.text(
+        id: 't',
+        text: 'TESLA',
+      ).copyWith(visible: false);
 
       final result = WrapCompositor.composite(
         base: base,
@@ -92,9 +94,7 @@ void main() {
     test('draws text onto the canvas', () {
       final result = WrapCompositor.composite(
         base: _canvas(256, 256),
-        layers: [
-          WrapLayer.text(id: 't', text: 'TESLA', scale: 0.2),
-        ],
+        layers: [WrapLayer.text(id: 't', text: 'TESLA', scale: 0.2)],
         width: 256,
         height: 256,
       )!;

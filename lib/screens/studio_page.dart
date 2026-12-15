@@ -501,9 +501,8 @@ class _StudioPageState extends State<StudioPage> {
       // like a frozen page.
       await Future<void>.delayed(Duration.zero);
 
-      final source = _composedArtwork(design) ??
-          _rawArtwork[design.id] ??
-          design.bytes;
+      final source =
+          _composedArtwork(design) ?? _rawArtwork[design.id] ?? design.bytes;
       final wrap = WrapExporter.buildPng(
         source,
         templateWidth: widget.vehicle.templateWidth,
@@ -511,12 +510,22 @@ class _StudioPageState extends State<StudioPage> {
         fileName: _exportName(design),
         mask: _mask,
       );
+      // Paint Shop checker: Tesla drops non-compliant files silently, so
+      // verify before saving and tell the user either way.
+      final problems = WrapExporter.validatePng(
+        wrap.bytes,
+        fileName: wrap.fileName,
+      );
+      if (problems.isNotEmpty) {
+        _notify('Not Tesla-ready yet: ${problems.first}');
+        return;
+      }
       final saved = await WrapSaver.save(wrap);
       if (!mounted) return;
       _notify(
         'Saved ${wrap.fileNameWithExtension} '
-        '(${wrap.width}x${wrap.height}, ${wrap.sizeInMegabytes.toStringAsFixed(2)} MB)'
-        '${saved.isEmpty ? '' : ' -> $saved'}',
+        '(${wrap.width}x${wrap.height}, ${wrap.sizeInMegabytes.toStringAsFixed(2)} MB, '
+        'Tesla-ready)${saved.isEmpty ? '' : ' -> $saved'}',
       );
     } on ExportException catch (error) {
       _notify(error.message);
@@ -703,193 +712,194 @@ class _StudioPageState extends State<StudioPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-          // The template facts come first: they describe the canvas the user
-          // designs for and the mask that clips the artwork to it.
-          _buildTemplateInfo(),
-          const SizedBox(height: 20),
-          const Text(
-            'AI DESIGNER',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.5,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(height: 20),
-          const Text(
-            'AI PROVIDER',
-            style: TextStyle(color: Colors.white54, fontSize: 12),
-          ),
-          const SizedBox(height: 8),
-          _buildDropdown<String>(
-            value: provider.id,
-            items: [
-              for (final item in AiProviderCatalog.all)
-                (item.id, item.label),
-            ],
-            onChanged: (value) async {
-              await state.updateSettings(
-                state.settings.copyWith(providerId: value),
-              );
-            },
-          ),
-          const SizedBox(height: 6),
-          Text(
-            _providerHint(provider),
-            style: const TextStyle(color: Colors.white38, fontSize: 11),
-          ),
-          const SizedBox(height: 20),
-          const Text(
-            'STYLE',
-            style: TextStyle(color: Colors.white54, fontSize: 12),
-          ),
-          const SizedBox(height: 8),
-          _buildDropdown<String>(
-            value: _styleId,
-            items: [
-              for (final item in WrapStyle.presets) (item.id, item.label),
-            ],
-            onChanged: (value) => setState(() => _styleId = value),
-          ),
-          const SizedBox(height: 20),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'PROMPT',
-                style: TextStyle(color: Colors.white54, fontSize: 12),
+            // The template facts come first: they describe the canvas the user
+            // designs for and the mask that clips the artwork to it.
+            _buildTemplateInfo(),
+            const SizedBox(height: 14),
+            const Text(
+              'AI DESIGNER',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 1.5,
+                color: Colors.white,
               ),
-              Text(
-                'OPTIONAL',
-                style: TextStyle(
-                  color: Colors.white.withAlpha(90),
-                  fontSize: 10,
-                  letterSpacing: 1,
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              'AI PROVIDER',
+              style: TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+            const SizedBox(height: 8),
+            _buildDropdown<String>(
+              value: provider.id,
+              items: [
+                for (final item in AiProviderCatalog.all) (item.id, item.label),
+              ],
+              onChanged: (value) async {
+                await state.updateSettings(
+                  state.settings.copyWith(providerId: value),
+                );
+              },
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _providerHint(provider),
+              style: const TextStyle(color: Colors.white38, fontSize: 11),
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              'STYLE',
+              style: TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+            const SizedBox(height: 8),
+            _buildDropdown<String>(
+              value: _styleId,
+              items: [
+                for (final item in WrapStyle.presets) (item.id, item.label),
+              ],
+              onChanged: (value) => setState(() => _styleId = value),
+            ),
+            const SizedBox(height: 20),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'PROMPT',
+                  style: TextStyle(color: Colors.white54, fontSize: 12),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _promptController,
-            maxLines: 4,
-            maxLength: WrapPromptBuilder.maxConceptLength,
-            style: const TextStyle(color: Colors.white),
-            decoration: InputDecoration(
-              hintText: provider.followsReferenceLayout
-                  ? 'Describe your wrap design, or leave it empty and let the '
-                      'studio invent one...'
-                  : 'Describe the pattern, or leave it empty...',
-              hintStyle: const TextStyle(color: Colors.white24),
-              counterStyle: const TextStyle(color: Colors.white24),
-            ),
-          ),
-          const SizedBox(height: 4),
-          _buildIdeaChips(),
-          const SizedBox(height: 12),
-          Tooltip(
-            message: 'Generate a new wrap design based on your prompt',
-            child: Semantics(
-              label: 'Generate wrap design',
-              child: ElevatedButton(
-                onPressed: _isGenerating ? null : () => _generate(),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: StudioColors.aiAccent,
-                  foregroundColor: Colors.white,
-                  disabledBackgroundColor: StudioColors.aiAccent.withAlpha(90),
-                  padding: const EdgeInsets.symmetric(vertical: 20),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+                Text(
+                  'OPTIONAL',
+                  style: TextStyle(
+                    color: Colors.white.withAlpha(90),
+                    fontSize: 10,
+                    letterSpacing: 1,
                   ),
                 ),
-                child: _isGenerating
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _promptController,
+              maxLines: 4,
+              maxLength: WrapPromptBuilder.maxConceptLength,
+              style: const TextStyle(color: Colors.white),
+              decoration: InputDecoration(
+                hintText: provider.followsReferenceLayout
+                    ? 'Describe your wrap design, or leave it empty and let the '
+                          'studio invent one...'
+                    : 'Describe the pattern, or leave it empty...',
+                hintStyle: const TextStyle(color: Colors.white24),
+                counterStyle: const TextStyle(color: Colors.white24),
+              ),
+            ),
+            const SizedBox(height: 4),
+            _buildIdeaChips(),
+            const SizedBox(height: 12),
+            Tooltip(
+              message: 'Generate a new wrap design based on your prompt',
+              child: Semantics(
+                label: 'Generate wrap design',
+                child: ElevatedButton(
+                  onPressed: _isGenerating ? null : () => _generate(),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: StudioColors.aiAccent,
+                    foregroundColor: Colors.white,
+                    disabledBackgroundColor: StudioColors.aiAccent.withAlpha(
+                      90,
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  child: _isGenerating
+                      ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Text(
+                          _isMasking ? 'FINISHING...' : 'GENERATE WRAP',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
-                      )
-                    : Text(
-                        _isMasking ? 'FINISHING...' : 'GENERATE WRAP',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 10),
-          Tooltip(
-            message: 'Start from a blank canvas instead of generating',
-            child: Semantics(
-              label: 'Start blank canvas',
-              button: true,
-              child: OutlinedButton.icon(
-                onPressed: _isGenerating ? null : _startBlankCanvas,
-                icon: const Icon(Icons.edit_outlined, size: 18),
-                label: const Text('START BLANK'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  side: const BorderSide(color: Colors.white24),
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+            const SizedBox(height: 10),
+            Tooltip(
+              message: 'Start from a blank canvas instead of generating',
+              child: Semantics(
+                label: 'Start blank canvas',
+                button: true,
+                child: OutlinedButton.icon(
+                  onPressed: _isGenerating ? null : _startBlankCanvas,
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  label: const Text('START BLANK'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Colors.white24),
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 10),
-          Tooltip(
-            message: 'Invent a style and a concept, then generate',
-            child: Semantics(
-              label: 'Surprise me with a wrap',
-              button: true,
-              child: OutlinedButton.icon(
-                onPressed: _isGenerating ? null : _surpriseMe,
-                icon: const Icon(Icons.casino_outlined, size: 18),
-                label: const Text('SURPRISE ME'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  side: const BorderSide(color: Colors.white24),
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+            const SizedBox(height: 10),
+            Tooltip(
+              message: 'Invent a style and a concept, then generate',
+              child: Semantics(
+                label: 'Surprise me with a wrap',
+                button: true,
+                child: OutlinedButton.icon(
+                  onPressed: _isGenerating ? null : _surpriseMe,
+                  icon: const Icon(Icons.casino_outlined, size: 18),
+                  label: const Text('SURPRISE ME'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Colors.white24),
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          const Divider(height: 48, color: Colors.white10),
-          const Text(
-            'PREVIEW CONTROLS',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1,
-              color: Colors.white,
+            const Divider(height: 48, color: Colors.white10),
+            const Text(
+              'PREVIEW CONTROLS',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 1,
+                color: Colors.white,
+              ),
             ),
-          ),
-          const SizedBox(height: 16),
-          // Opacity only affects the generated artwork, so it is hidden in
-          // the template and vehicle views instead of sitting there dead.
-          if (_mode == PreviewMode.design)
+            const SizedBox(height: 16),
+            // Opacity only affects the generated artwork, so it is hidden in
+            // the template and vehicle views instead of sitting there dead.
+            if (_mode == PreviewMode.design)
+              _buildControlSlider(
+                'Opacity',
+                _overlayOpacity,
+                (value) => setState(() => _overlayOpacity = value),
+              ),
             _buildControlSlider(
-              'Opacity',
-              _overlayOpacity,
-              (value) => setState(() => _overlayOpacity = value),
+              'Zoom',
+              _zoom,
+              (value) => setState(() => _zoom = value),
+              min: 0.5,
+              max: 3,
+              divisions: 10,
+              semanticLabel: 'Zoom level',
             ),
-          _buildControlSlider(
-            'Zoom',
-            _zoom,
-            (value) => setState(() => _zoom = value),
-            min: 0.5,
-            max: 3,
-            divisions: 10,
-            semanticLabel: 'Zoom level',
-          ),
-        ],
+          ],
         ),
       ),
     );
@@ -1008,10 +1018,7 @@ class _StudioPageState extends State<StudioPage> {
             for (final (id, label) in items)
               DropdownMenuItem(
                 value: id,
-                child: Text(
-                  label,
-                  style: const TextStyle(color: Colors.white),
-                ),
+                child: Text(label, style: const TextStyle(color: Colors.white)),
               ),
           ],
           onChanged: (selected) {
@@ -1044,32 +1051,56 @@ class _StudioPageState extends State<StudioPage> {
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: Row(
-                children: [
-                  _buildToolButton(Icons.brush, 'Draw', _toggleDrawing,
-                      active: _drawing),
-                  _buildToolButton(Icons.text_fields, 'Text', _addTextLayer),
-                  _buildToolButton(Icons.image, 'Logo', _addLogoLayer),
-                  _buildToolButton(Icons.layers, 'Layers', _showLayers),
-                  _buildToolButton(Icons.undo, 'Undo', _undoLayers,
-                      enabled: _undo.isNotEmpty),
-                  _buildToolButton(Icons.redo, 'Redo', _redoLayers,
-                      enabled: _redo.isNotEmpty),
-                ],
+                  children: [
+                    _buildToolButton(
+                      Icons.brush,
+                      'Draw',
+                      _toggleDrawing,
+                      active: _drawing,
+                    ),
+                    _buildToolButton(Icons.text_fields, 'Text', _addTextLayer),
+                    _buildToolButton(Icons.image, 'Logo', _addLogoLayer),
+                    _buildToolButton(Icons.layers, 'Layers', _showLayers),
+                    _buildToolButton(
+                      Icons.undo,
+                      'Undo',
+                      _undoLayers,
+                      enabled: _undo.isNotEmpty,
+                    ),
+                    _buildToolButton(
+                      Icons.redo,
+                      'Redo',
+                      _redoLayers,
+                      enabled: _redo.isNotEmpty,
+                    ),
+                  ],
                 ),
               )
             : Column(
                 children: [
                   const SizedBox(height: 16),
-                  _buildToolButton(Icons.brush, 'Draw', _toggleDrawing,
-                      active: _drawing),
+                  _buildToolButton(
+                    Icons.brush,
+                    'Draw',
+                    _toggleDrawing,
+                    active: _drawing,
+                  ),
                   _buildToolButton(Icons.text_fields, 'Text', _addTextLayer),
                   _buildToolButton(Icons.image, 'Logo', _addLogoLayer),
                   _buildToolButton(Icons.layers, 'Layers', _showLayers),
                   const Divider(height: 16, color: Colors.white10),
-                  _buildToolButton(Icons.undo, 'Undo', _undoLayers,
-                      enabled: _undo.isNotEmpty),
-                  _buildToolButton(Icons.redo, 'Redo', _redoLayers,
-                      enabled: _redo.isNotEmpty),
+                  _buildToolButton(
+                    Icons.undo,
+                    'Undo',
+                    _undoLayers,
+                    enabled: _undo.isNotEmpty,
+                  ),
+                  _buildToolButton(
+                    Icons.redo,
+                    'Redo',
+                    _redoLayers,
+                    enabled: _redo.isNotEmpty,
+                  ),
                 ],
               ),
       ),
@@ -1086,8 +1117,8 @@ class _StudioPageState extends State<StudioPage> {
     final color = !enabled
         ? Colors.white12
         : active
-            ? StudioColors.aiAccent
-            : Colors.white70;
+        ? StudioColors.aiAccent
+        : Colors.white70;
 
     return Tooltip(
       message: label,
@@ -1104,10 +1135,7 @@ class _StudioPageState extends State<StudioPage> {
               children: [
                 Icon(icon, color: color, size: 24),
                 const SizedBox(height: 3),
-                Text(
-                  label,
-                  style: TextStyle(fontSize: 10, color: color),
-                ),
+                Text(label, style: TextStyle(fontSize: 10, color: color)),
               ],
             ),
           ),
@@ -1158,7 +1186,10 @@ class _StudioPageState extends State<StudioPage> {
                 style: TextStyle(color: Colors.white54, fontSize: 12),
               ),
               const SizedBox(height: 8),
-              _buildColorRow(color, (value) => setDialogState(() => color = value)),
+              _buildColorRow(
+                color,
+                (value) => setDialogState(() => color = value),
+              ),
               const SizedBox(height: 16),
               const Text(
                 'SIZE',
@@ -1383,19 +1414,30 @@ class _StudioPageState extends State<StudioPage> {
 
     final body = switch (_mode) {
       PreviewMode.design when design != null => LayerCanvas(
-          design: MemoryImage(design.bytes),
-          layers: _layers,
-          designOpacity: _overlayOpacity,
-          drawing: _drawing,
-          brushSize: _brushSize,
-          brushColor: _brushColor,
-          onStrokeEnd: _onStrokeEnd,
-        ),
-      PreviewMode.design => Image.asset(
-          widget.vehicle.imagePath,
-          width: displayWidth,
-          fit: BoxFit.contain,
-        ),
+        design: MemoryImage(design.bytes),
+        layers: _layers,
+        designOpacity: _overlayOpacity,
+        drawing: _drawing,
+        brushSize: _brushSize,
+        brushColor: _brushColor,
+        onStrokeEnd: _onStrokeEnd,
+      ),
+      // Empty studio: show the paintable template itself (white panels on
+      // transparent), so it is obvious where a design lands. The vehicle
+      // photo stays one tab away in the 3D preview.
+      PreviewMode.design =>
+        _templateBytes != null
+            ? Image.memory(
+                _templateBytes!,
+                width: displayWidth,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
+              )
+            : Image.asset(
+                widget.vehicle.imagePath,
+                width: displayWidth,
+                fit: BoxFit.contain,
+              ),
       PreviewMode.model3d => _build3dPreview(design),
     };
 
@@ -1451,7 +1493,8 @@ class _StudioPageState extends State<StudioPage> {
       );
     }
 
-    final key = 'model3d:${design?.id ?? 'stock'}:'
+    final key =
+        'model3d:${design?.id ?? 'stock'}:'
         '${identityHashCode(_layers)}:${_layers.length}';
 
     return _VehicleSceneView(
@@ -1486,10 +1529,7 @@ class _StudioPageState extends State<StudioPage> {
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Text(
                     'No 3D model for the ${widget.vehicle.name}',
-                    style: const TextStyle(
-                      color: Colors.white38,
-                      fontSize: 11,
-                    ),
+                    style: const TextStyle(color: Colors.white38, fontSize: 11),
                   ),
                 ),
             ],
@@ -1553,8 +1593,7 @@ class _StudioPageState extends State<StudioPage> {
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
-                    color:
-                        selected ? StudioColors.aiAccent : Colors.white10,
+                    color: selected ? StudioColors.aiAccent : Colors.white10,
                     width: selected ? 2 : 1,
                   ),
                 ),

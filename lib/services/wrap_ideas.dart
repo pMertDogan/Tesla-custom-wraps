@@ -100,11 +100,7 @@ class WrapIdeaGenerator {
     final WrapStyle chosenStyle = style ?? _pick<WrapStyle>(WrapStyle.presets);
     final patterns = _patternsFor(chosenStyle);
 
-    final parts = <String>[
-      _pick(palettes),
-      _pick(patterns),
-      _pick(finishes),
-    ];
+    final parts = <String>[_pick(palettes), _pick(patterns), _pick(finishes)];
     if (_random.nextBool()) {
       parts.add(_pick(moods));
     }

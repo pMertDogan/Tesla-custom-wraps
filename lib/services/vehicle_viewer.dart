@@ -88,7 +88,8 @@ class VehicleViewer extends StatelessWidget {
       return _ViewerFallback(
         vehicle: vehicle,
         height: height,
-        message: 'The 3D preview runs in the browser build. This platform '
+        message:
+            'The 3D preview runs in the browser build. This platform '
             'shows the vehicle reference render.',
       );
     }
@@ -99,7 +100,7 @@ class VehicleViewer extends StatelessWidget {
         height: height,
         message: vehicleModelUrl(vehicle) == null
             ? 'Tesla publishes no 3D model for the ${vehicle.name}. The '
-                'reference render is shown instead.'
+                  'reference render is shown instead.'
             : 'Loading the 3D model...',
       );
     }
@@ -127,9 +128,7 @@ class _ViewerFallback extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: Image.asset(vehicle.imagePath, fit: BoxFit.contain),
-          ),
+          Expanded(child: Image.asset(vehicle.imagePath, fit: BoxFit.contain)),
           const SizedBox(height: 12),
           Text(
             message,

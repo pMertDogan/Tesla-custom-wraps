@@ -35,7 +35,10 @@ void main() {
       expect(
         () => service.generate(
           provider: AiProviderCatalog.gemini3ProImage,
-          settings: const AiSettings(providerId: 'gemini-3-pro-image', apiKey: ''),
+          settings: const AiSettings(
+            providerId: 'gemini-3-pro-image',
+            apiKey: '',
+          ),
           prompt: 'red flames',
         ),
         throwsA(
@@ -123,15 +126,14 @@ void main() {
       expect(sentUri.path, contains('gemini-3-pro-image:generateContent'));
       expect(sentUri.queryParameters['key'], 'test-key');
 
-      final config =
-          sentBody['generationConfig'] as Map<String, dynamic>;
+      final config = sentBody['generationConfig'] as Map<String, dynamic>;
       expect(config['responseModalities'], contains('IMAGE'));
 
       final contents = sentBody['contents'] as List;
       final parts = (contents.first as Map<String, dynamic>)['parts'] as List;
-      final inline = parts
-          .cast<Map<String, dynamic>>()
-          .firstWhere((part) => part.containsKey('inlineData'));
+      final inline = parts.cast<Map<String, dynamic>>().firstWhere(
+        (part) => part.containsKey('inlineData'),
+      );
       expect(
         ((inline['inlineData'] as Map<String, dynamic>)['data']),
         base64Encode([1, 2, 3, 4]),
@@ -173,9 +175,7 @@ void main() {
             jsonEncode({
               'candidates': [
                 {
-                  'content': {
-                    'parts': <Map<String, dynamic>>[],
-                  },
+                  'content': {'parts': <Map<String, dynamic>>[]},
                 },
               ],
               'promptFeedback': {'blockReason': 'SAFETY'},
@@ -316,48 +316,49 @@ void main() {
     AiSettings openRouterSettings() =>
         _settings(providerId: 'openrouter-flux-3-image-klein');
 
-    test('posts to the OpenRouter image endpoint with a bearer token',
-        () async {
-      late Uri sentUri;
-      late Map<String, dynamic> sentBody;
-      late String? sentAuth;
+    test(
+      'posts to the OpenRouter image endpoint with a bearer token',
+      () async {
+        late Uri sentUri;
+        late Map<String, dynamic> sentBody;
+        late String? sentAuth;
 
-      final service = AiService(
-        client: MockClient((request) async {
-          sentUri = request.url;
-          sentAuth = request.headers['Authorization'];
-          sentBody = jsonDecode(request.body) as Map<String, dynamic>;
-          return http.Response(
-            jsonEncode({
-              'data': [
-                {'b64_json': _tinyPngBase64, 'media_type': 'image/png'},
-              ],
-              'usage': {'cost': 0.008},
-            }),
-            200,
-          );
-        }),
-      );
+        final service = AiService(
+          client: MockClient((request) async {
+            sentUri = request.url;
+            sentAuth = request.headers['Authorization'];
+            sentBody = jsonDecode(request.body) as Map<String, dynamic>;
+            return http.Response(
+              jsonEncode({
+                'data': [
+                  {'b64_json': _tinyPngBase64, 'media_type': 'image/png'},
+                ],
+                'usage': {'cost': 0.008},
+              }),
+              200,
+            );
+          }),
+        );
 
-      final result = await service.generate(
-        provider: AiProviderCatalog.openRouterFluxKlein,
-        settings: openRouterSettings(),
-        prompt: 'red flames',
-        aspectRatio: '4:3',
-      );
+        final result = await service.generate(
+          provider: AiProviderCatalog.openRouterFluxKlein,
+          settings: openRouterSettings(),
+          prompt: 'red flames',
+          aspectRatio: '4:3',
+        );
 
-      expect(sentUri.toString(),
-          'https://openrouter.ai/api/v1/images');
-      expect(sentAuth, 'Bearer test-key');
-      expect(sentBody['model'], 'black-forest-labs/flux-3-image-klein');
-      expect(sentBody['prompt'], 'red flames');
-      expect(sentBody['n'], 1);
-      expect(sentBody.containsKey('output_format'), isFalse);
-      expect(sentBody['aspect_ratio'], '4:3');
-      expect(result.bytes, isNotEmpty);
-      expect(result.mimeType, 'image/png');
-      expect(result.cost, 0.008);
-    });
+        expect(sentUri.toString(), 'https://openrouter.ai/api/v1/images');
+        expect(sentAuth, 'Bearer test-key');
+        expect(sentBody['model'], 'black-forest-labs/flux-3-image-klein');
+        expect(sentBody['prompt'], 'red flames');
+        expect(sentBody['n'], 1);
+        expect(sentBody.containsKey('output_format'), isFalse);
+        expect(sentBody['aspect_ratio'], '4:3');
+        expect(result.bytes, isNotEmpty);
+        expect(result.mimeType, 'image/png');
+        expect(result.cost, 0.008);
+      },
+    );
 
     test('sends the template as an input reference', () async {
       late Map<String, dynamic> sentBody;
@@ -394,45 +395,47 @@ void main() {
       expect(imageUrl, endsWith(base64Encode([1, 2, 3, 4])));
     });
 
-    test('retries without the aspect ratio when the model rejects it',
-        () async {
-      var call = 0;
-      late Map<String, dynamic> lastBody;
+    test(
+      'retries without the aspect ratio when the model rejects it',
+      () async {
+        var call = 0;
+        late Map<String, dynamic> lastBody;
 
-      final service = AiService(
-        client: MockClient((request) async {
-          call++;
-          lastBody = jsonDecode(request.body) as Map<String, dynamic>;
-          if (call == 1) {
+        final service = AiService(
+          client: MockClient((request) async {
+            call++;
+            lastBody = jsonDecode(request.body) as Map<String, dynamic>;
+            if (call == 1) {
+              return http.Response(
+                jsonEncode({
+                  'error': {'message': 'aspect_ratio 7:5 is not supported'},
+                }),
+                400,
+              );
+            }
             return http.Response(
               jsonEncode({
-                'error': {'message': 'aspect_ratio 7:5 is not supported'},
+                'data': [
+                  {'b64_json': _tinyPngBase64, 'media_type': 'image/png'},
+                ],
               }),
-              400,
+              200,
             );
-          }
-          return http.Response(
-            jsonEncode({
-              'data': [
-                {'b64_json': _tinyPngBase64, 'media_type': 'image/png'},
-              ],
-            }),
-            200,
-          );
-        }),
-      );
+          }),
+        );
 
-      final result = await service.generate(
-        provider: AiProviderCatalog.openRouterFluxKlein,
-        settings: openRouterSettings(),
-        prompt: 'red flames',
-        aspectRatio: '7:5',
-      );
+        final result = await service.generate(
+          provider: AiProviderCatalog.openRouterFluxKlein,
+          settings: openRouterSettings(),
+          prompt: 'red flames',
+          aspectRatio: '7:5',
+        );
 
-      expect(call, 2);
-      expect(lastBody.containsKey('aspect_ratio'), isFalse);
-      expect(result.bytes, isNotEmpty);
-    });
+        expect(call, 2);
+        expect(lastBody.containsKey('aspect_ratio'), isFalse);
+        expect(result.bytes, isNotEmpty);
+      },
+    );
 
     test('explains an exhausted OpenRouter credit balance', () async {
       final service = AiService(
@@ -496,10 +499,8 @@ void main() {
     const baseUrl =
         'https://api.cloudflare.com/client/v4/accounts/$accountId/ai/run';
 
-    AiSettings cloudflareSettings() => _settings(
-          providerId: 'cloudflare-flux-2-dev',
-          baseUrl: baseUrl,
-        );
+    AiSettings cloudflareSettings() =>
+        _settings(providerId: 'cloudflare-flux-2-dev', baseUrl: baseUrl);
 
     test('posts a multipart request with the template as a file', () async {
       late Uri sentUri;
@@ -526,7 +527,8 @@ void main() {
                   'errors': [
                     {
                       'code': 5006,
-                      'message': "Additional or unevaluated properties '/seed' "
+                      'message':
+                          "Additional or unevaluated properties '/seed' "
                           "at '/' not allowed",
                     },
                   ],
@@ -562,8 +564,7 @@ void main() {
         height: 1024,
       );
 
-      expect(sentUri.toString(),
-          '$baseUrl/@cf/black-forest-labs/flux-2-dev');
+      expect(sentUri.toString(), '$baseUrl/@cf/black-forest-labs/flux-2-dev');
       expect(sentAuth, 'Bearer test-key');
       expect(sentFields['prompt'], 'red flames');
       expect(sentFiles, contains('template.png'));
@@ -606,8 +607,10 @@ void main() {
 
       expect(wasMultipart, isFalse);
       expect(sentContentType, contains('application/json'));
-      expect(sentUri.toString(),
-          '$baseUrl/@cf/black-forest-labs/flux-1-schnell');
+      expect(
+        sentUri.toString(),
+        '$baseUrl/@cf/black-forest-labs/flux-1-schnell',
+      );
       expect(sentBody['prompt'], 'red flames');
       // The model insists on an integer, a string is rejected outright.
       expect(sentBody['steps'], isA<int>());
@@ -627,7 +630,8 @@ void main() {
               'errors': [
                 {
                   'code': 5006,
-                  'message': "Type mismatch of '/steps', 'integer' not in "
+                  'message':
+                      "Type mismatch of '/steps', 'integer' not in "
                       "'string'",
                 },
               ],
@@ -694,7 +698,8 @@ void main() {
               'errors': [
                 {
                   'code': 4006,
-                  'message': 'you have used up your daily free allocation of '
+                  'message':
+                      'you have used up your daily free allocation of '
                       '10,000 neurons',
                 },
               ],
@@ -722,9 +727,7 @@ void main() {
 
     test('asks for a real account id before calling the API', () async {
       final service = AiService(
-        client: MockClient(
-          (_) async => http.Response('{}', 200),
-        ),
+        client: MockClient((_) async => http.Response('{}', 200)),
       );
 
       expect(
@@ -763,22 +766,23 @@ void main() {
       expect(message, isNot(contains('CORS')));
     });
 
-    test('keeps the connection wording for providers the browser can reach', () {
-      final message = networkFailureMessage(
-        AiProviderCatalog.openRouterFluxKlein,
-        isWeb: true,
-      );
+    test(
+      'keeps the connection wording for providers the browser can reach',
+      () {
+        final message = networkFailureMessage(
+          AiProviderCatalog.openRouterFluxKlein,
+          isWeb: true,
+        );
 
-      expect(message, contains('Could not reach'));
-      expect(message, isNot(contains('CORS')));
-    });
+        expect(message, contains('Could not reach'));
+        expect(message, isNot(contains('CORS')));
+      },
+    );
   });
 
   group('AiService with Pollinations', () {
-    AiSettings keylessSettings() => const AiSettings(
-          providerId: 'pollinations-flux',
-          apiKey: '',
-        );
+    AiSettings keylessSettings() =>
+        const AiSettings(providerId: 'pollinations-flux', apiKey: '');
 
     test('generates without an API key', () async {
       final service = AiService(
@@ -825,7 +829,7 @@ void main() {
       expect(sentUri.host, 'image.pollinations.ai');
       expect(sentUri.pathSegments.first, 'prompt');
       expect(sentUri.pathSegments.last, contains('blue lightning'));
-      expect(sentUri.queryParameters['model'], 'flux');
+      expect(sentUri.queryParameters['model'], 'sana');
       expect(sentUri.queryParameters['nologo'], 'true');
       expect(sentUri.queryParameters['seed'], isNotEmpty);
     });

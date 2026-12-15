@@ -42,8 +42,12 @@ class WrapPromptBuilder {
       )
       ..writeln()
       ..writeln('CONCEPT')
-      ..writeln(cleaned.isEmpty ? '(no description given, invent a striking '
-          'wrap)' : cleaned)
+      ..writeln(
+        cleaned.isEmpty
+            ? '(no description given, invent a striking '
+                  'wrap)'
+            : cleaned,
+      )
       ..writeln()
       ..writeln('OUTPUT CONTRACT')
       ..writeln(
@@ -95,9 +99,7 @@ class WrapPromptBuilder {
       ..writeln('STYLE')
       ..writeln(styleHint)
       ..writeln()
-      ..writeln(
-        'Return a full-bleed square texture sheet and nothing else.',
-      );
+      ..writeln('Return a full-bleed square texture sheet and nothing else.');
 
     return buffer.toString();
   }
@@ -114,10 +116,7 @@ class WrapPromptBuilder {
   /// out, is enough to make an image model render one, and a wrap that shows
   /// a photo of a car instead of a pattern is worthless. The prompt therefore
   /// describes what the frame should hold and stays silent about cars.
-  static String buildPattern({
-    required String concept,
-    String? style,
-  }) {
+  static String buildPattern({required String concept, String? style}) {
     final cleaned = sanitizePatternConcept(sanitizeConcept(concept));
     final styleHint = (style == null || style.trim().isEmpty)
         ? WrapStyle.defaultStyleHint

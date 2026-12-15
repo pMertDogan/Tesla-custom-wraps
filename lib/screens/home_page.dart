@@ -115,7 +115,8 @@ class HomePage extends StatelessWidget {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => StudioPage(vehicle: vehicle, initialDesign: design),
+        builder: (context) =>
+            StudioPage(vehicle: vehicle, initialDesign: design),
       ),
     );
   }
@@ -444,7 +445,11 @@ class HomePage extends StatelessWidget {
     BuildContext context,
     ({TeslaModel vehicle, String path}) preset,
   ) {
-    final name = preset.path.split('/').last.replaceAll('.png', '').replaceAll('_', ' ');
+    final name = preset.path
+        .split('/')
+        .last
+        .replaceAll('.png', '')
+        .replaceAll('_', ' ');
     return Tooltip(
       message: 'Open ${preset.vehicle.name} - $name in the studio',
       child: Semantics(
@@ -455,49 +460,80 @@ class HomePage extends StatelessWidget {
           onTap: () => _openPreset(context, preset.vehicle, preset.path),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(12),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Image.asset(preset.path, fit: BoxFit.cover),
-                Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.bottomCenter,
-                      end: Alignment.topCenter,
-                      colors: [
-                        Colors.black.withAlpha(153),
-                        Colors.transparent,
+            child: Container(
+              decoration: BoxDecoration(
+                color: StudioColors.surfaceHigh,
+                border: Border.all(color: Colors.white24),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Image.asset(
+                    preset.path,
+                    fit: BoxFit.cover,
+                    frameBuilder: (context, child, frame, wasSync) {
+                      if (frame == null) {
+                        return const ColoredBox(color: Color(0xFF1A1A1A));
+                      }
+                      return child;
+                    },
+                  ),
+                  Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.bottomCenter,
+                        end: Alignment.topCenter,
+                        colors: [
+                          Colors.black.withAlpha(153),
+                          Colors.transparent,
+                        ],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    bottom: 8,
+                    left: 10,
+                    right: 10,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              Text(
+                                preset.vehicle.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 10,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(
+                          Icons.play_circle_outline,
+                          color: Colors.white70,
+                          size: 18,
+                        ),
                       ],
                     ),
                   ),
-                ),
-                Positioned(
-                  bottom: 8,
-                  left: 10,
-                  right: 10,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      const Icon(
-                        Icons.play_circle_outline,
-                        color: Colors.white70,
-                        size: 18,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

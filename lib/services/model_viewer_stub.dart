@@ -13,10 +13,7 @@ const bool viewerPlatformSupportsModel = false;
 /// This is the non-browser implementation and is never called: [VehicleViewer]
 /// checks [viewerPlatformSupportsModel] first. Keeping the symbol means the
 /// screen does not need a conditional import of its own.
-Widget buildModelViewer({
-  required Uint8List modelBytes,
-  double? height,
-}) {
+Widget buildModelViewer({required Uint8List modelBytes, double? height}) {
   return SizedBox(
     height: height,
     child: const Center(

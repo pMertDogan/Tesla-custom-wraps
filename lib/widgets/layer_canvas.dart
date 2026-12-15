@@ -68,8 +68,9 @@ class _LayerCanvasState extends State<LayerCanvas> {
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onPanStart: widget.drawing ? (_) => _start(size) : null,
-          onPanUpdate:
-              widget.drawing ? (details) => _extend(size, details) : null,
+          onPanUpdate: widget.drawing
+              ? (details) => _extend(size, details)
+              : null,
           onPanEnd: widget.drawing ? (_) => _finish() : null,
           onPanCancel: widget.drawing ? _finish : null,
           child: Stack(
@@ -83,8 +84,7 @@ class _LayerCanvasState extends State<LayerCanvas> {
                 ),
               ),
               for (final layer in widget.layers)
-                if (layer.visible && !layer.isEmpty)
-                  _positioned(size, layer),
+                if (layer.visible && !layer.isEmpty) _positioned(size, layer),
               if (widget.drawing && _stroke.length >= 4)
                 Positioned.fill(
                   child: IgnorePointer(

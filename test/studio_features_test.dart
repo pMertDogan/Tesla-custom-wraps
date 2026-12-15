@@ -26,11 +26,11 @@ class _RecordingClient {
   final List<Uri> requests = <Uri>[];
 
   AiService get service => AiService(
-        client: MockClient((request) async {
-          requests.add(request.url);
-          return http.Response.bytes(_solidPng(), 200);
-        }),
-      );
+    client: MockClient((request) async {
+      requests.add(request.url);
+      return http.Response.bytes(_solidPng(), 200);
+    }),
+  );
 }
 
 Future<void> _pumpStudio(
@@ -181,8 +181,9 @@ void main() {
     final state = AppState(aiService: AiService());
     await state.load();
 
-    final vehicle = VehicleService.getVehicles()
-        .firstWhere((v) => v.id == 'model3');
+    final vehicle = VehicleService.getVehicles().firstWhere(
+      (v) => v.id == 'model3',
+    );
     final preset = await loadPresetDesign(
       vehicle,
       '${vehicle.folder}/example/Cosmic_Burst.png',
@@ -282,8 +283,9 @@ void main() {
     final state = AppState(aiService: AiService());
     await state.load();
 
-    final modelS = VehicleService.getVehicles()
-        .firstWhere((vehicle) => vehicle.id == 'models-2021');
+    final modelS = VehicleService.getVehicles().firstWhere(
+      (vehicle) => vehicle.id == 'models-2021',
+    );
 
     expect(modelS.glbPath, isNotNull);
 

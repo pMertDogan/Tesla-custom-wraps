@@ -30,19 +30,14 @@ class PanelMask {
   Uint8List? _paintable;
 
   /// Creates a mask.
-  PanelMask({
-    required this.width,
-    required this.height,
-    required this.alpha,
-  });
+  PanelMask({required this.width, required this.height, required this.alpha});
 
   /// One byte per pixel, `1` when the pixel belongs to a body panel.
   ///
   /// A pixel counts as paintable from [alphaThreshold] upwards. The softer
   /// edge of an anti-aliased cut line still carries vinyl, it just carries
   /// less of it.
-  Uint8List get paintable =>
-      _paintable ??= _derivePaintable();
+  Uint8List get paintable => _paintable ??= _derivePaintable();
 
   /// Fraction of the canvas that is paintable.
   double get coverage {
@@ -124,11 +119,7 @@ class TemplateMasker {
       );
     }
 
-    return PanelMask(
-      width: width,
-      height: height,
-      alpha: alpha,
-    );
+    return PanelMask(width: width, height: height, alpha: alpha);
   }
 
   /// Clips a generated design to the panel layout of [mask].

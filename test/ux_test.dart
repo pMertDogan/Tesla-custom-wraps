@@ -130,9 +130,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final service = AiService(
-      client: MockClient(
-        (_) async => http.Response.bytes(_solidPng(), 200),
-      ),
+      client: MockClient((_) async => http.Response.bytes(_solidPng(), 200)),
     );
 
     final state = AppState(aiService: service);
@@ -278,8 +276,10 @@ void main() {
     // before the user goes looking for an API key.
     expect(AiSettings.empty.providerId, 'pollinations-flux');
     expect(AiSettings.empty.hasApiKey, isFalse);
-    expect(AiProviderCatalog.byId(AiSettings.empty.providerId).id,
-        'pollinations-flux');
+    expect(
+      AiProviderCatalog.byId(AiSettings.empty.providerId).id,
+      'pollinations-flux',
+    );
   });
 }
 

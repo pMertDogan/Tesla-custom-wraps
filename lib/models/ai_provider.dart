@@ -133,7 +133,8 @@ class AiProviderCatalog {
     id: 'gemini-3-pro-image',
     label: 'Gemini 3 Pro Image',
     vendor: 'Google',
-    description: 'Highest quality Nano Banana model. Sends the UV template '
+    description:
+        'Highest quality Nano Banana model. Sends the UV template '
         'as a reference image.',
     kind: AiProviderKind.gemini,
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
@@ -186,7 +187,8 @@ class AiProviderCatalog {
     id: 'openai-gpt-image-1',
     label: 'OpenAI gpt-image-1',
     vendor: 'OpenAI',
-    description: 'Text-to-image model. Receives the layout in prompt text only.',
+    description:
+        'Text-to-image model. Receives the layout in prompt text only.',
     kind: AiProviderKind.openaiImages,
     baseUrl: 'https://api.openai.com/v1',
     model: 'gpt-image-1',
@@ -199,7 +201,8 @@ class AiProviderCatalog {
     id: 'openai-dall-e-3',
     label: 'OpenAI DALL-E 3',
     vendor: 'OpenAI',
-    description: 'Text-to-image model. Receives the layout in prompt text only.',
+    description:
+        'Text-to-image model. Receives the layout in prompt text only.',
     kind: AiProviderKind.openaiImages,
     baseUrl: 'https://api.openai.com/v1',
     model: 'dall-e-3',
@@ -212,7 +215,8 @@ class AiProviderCatalog {
     id: customOpenAiId,
     label: 'Custom OpenAI-compatible',
     vendor: 'Self hosted',
-    description: 'Point the studio at any gateway that speaks the OpenAI '
+    description:
+        'Point the studio at any gateway that speaks the OpenAI '
         'images API.',
     kind: AiProviderKind.openaiImages,
     baseUrl: 'https://api.openai.com/v1',
@@ -225,7 +229,8 @@ class AiProviderCatalog {
     id: 'openrouter-flux-3-image-klein',
     label: 'OpenRouter FLUX 3 Klein',
     vendor: 'OpenRouter',
-    description: 'Cheapest OpenRouter image model (about \$0.008 per image). '
+    description:
+        'Cheapest OpenRouter image model (about \$0.008 per image). '
         'Sends the UV template as a reference image.',
     kind: AiProviderKind.openRouterImages,
     baseUrl: 'https://openrouter.ai/api/v1',
@@ -239,7 +244,8 @@ class AiProviderCatalog {
     id: 'openrouter-qwen-image-2.1-turbo',
     label: 'OpenRouter Qwen Image 2.1 Turbo',
     vendor: 'OpenRouter',
-    description: 'Fast and inexpensive OpenRouter model (about \$0.018 per '
+    description:
+        'Fast and inexpensive OpenRouter model (about \$0.018 per '
         'image). Sends the UV template as a reference image.',
     kind: AiProviderKind.openRouterImages,
     baseUrl: 'https://openrouter.ai/api/v1',
@@ -253,7 +259,8 @@ class AiProviderCatalog {
     id: 'openrouter-nano-banana-2.1',
     label: 'OpenRouter Nano Banana 2.1',
     vendor: 'OpenRouter',
-    description: 'Latest Nano Banana generation through OpenRouter. Sends the '
+    description:
+        'Latest Nano Banana generation through OpenRouter. Sends the '
         'UV template as a reference image.',
     kind: AiProviderKind.openRouterImages,
     baseUrl: 'https://openrouter.ai/api/v1',
@@ -267,7 +274,8 @@ class AiProviderCatalog {
     id: 'openrouter-gemini-3-pro-image',
     label: 'OpenRouter Gemini 3 Pro Image',
     vendor: 'OpenRouter',
-    description: 'Highest quality model on OpenRouter. Sends the UV template '
+    description:
+        'Highest quality model on OpenRouter. Sends the UV template '
         'as a reference image.',
     kind: AiProviderKind.openRouterImages,
     baseUrl: 'https://openrouter.ai/api/v1',
@@ -305,11 +313,13 @@ class AiProviderCatalog {
     id: 'cloudflare-flux-2-dev',
     label: 'Cloudflare FLUX 2 dev',
     vendor: 'Cloudflare',
-    description: 'Free on the Cloudflare daily allowance (about 900 neurons '
-        'per image, roughly 11 images a day). Sends the UV template as a '
-        'reference image.',
+    description:
+        'Free on the Cloudflare daily allowance (10,000 neurons/day; '
+        'this model is step-priced, so the daily image count varies and '
+        'is unverified). Sends the UV template as a reference image.',
     kind: AiProviderKind.cloudflareWorkersAi,
-    baseUrl: 'https://api.cloudflare.com/client/v4/accounts/'
+    baseUrl:
+        'https://api.cloudflare.com/client/v4/accounts/'
         'YOUR_ACCOUNT_ID/ai/run',
     model: '@cf/black-forest-labs/flux-2-dev',
     supportsReferenceImage: true,
@@ -322,11 +332,13 @@ class AiProviderCatalog {
     id: 'cloudflare-flux-2-klein-9b',
     label: 'Cloudflare FLUX 2 Klein 9B',
     vendor: 'Cloudflare',
-    description: 'Free on the Cloudflare daily allowance (about 1,545 '
+    description:
+        'Free on the Cloudflare daily allowance (about 1,545 '
         'neurons per image, roughly 6 images a day). Sends the UV template '
         'as a reference image.',
     kind: AiProviderKind.cloudflareWorkersAi,
-    baseUrl: 'https://api.cloudflare.com/client/v4/accounts/'
+    baseUrl:
+        'https://api.cloudflare.com/client/v4/accounts/'
         'YOUR_ACCOUNT_ID/ai/run',
     model: '@cf/black-forest-labs/flux-2-klein-9b',
     supportsReferenceImage: true,
@@ -343,11 +355,13 @@ class AiProviderCatalog {
     id: 'cloudflare-flux-2-klein-4b',
     label: 'Cloudflare FLUX 2 Klein 4B',
     vendor: 'Cloudflare',
-    description: 'Free on the Cloudflare daily allowance (about 130 neurons '
+    description:
+        'Free on the Cloudflare daily allowance (about 130 neurons '
         'per image, roughly 75 images a day). Sends the UV template as a '
         'reference image.',
     kind: AiProviderKind.cloudflareWorkersAi,
-    baseUrl: 'https://api.cloudflare.com/client/v4/accounts/'
+    baseUrl:
+        'https://api.cloudflare.com/client/v4/accounts/'
         'YOUR_ACCOUNT_ID/ai/run',
     model: '@cf/black-forest-labs/flux-2-klein-4b',
     supportsReferenceImage: true,
@@ -364,33 +378,38 @@ class AiProviderCatalog {
     id: 'cloudflare-flux-1-schnell',
     label: 'Cloudflare FLUX 1 schnell',
     vendor: 'Cloudflare',
-    description: 'Cheapest option anywhere (about 58 neurons per image, '
-        'roughly 170 images a day) but text only, so the layout is described '
-        'instead of shown.',
+    description:
+        'Cheapest Cloudflare option (measured about 173 neurons per '
+        'image at 1024px, roughly 58 images a day) but text only, so the '
+        'layout is described instead of shown.',
     kind: AiProviderKind.cloudflareWorkersAi,
-    baseUrl: 'https://api.cloudflare.com/client/v4/accounts/'
+    baseUrl:
+        'https://api.cloudflare.com/client/v4/accounts/'
         'YOUR_ACCOUNT_ID/ai/run',
     model: '@cf/black-forest-labs/flux-1-schnell',
     supportsReferenceImage: false,
     docsUrl: 'https://dash.cloudflare.com/profile/api-tokens',
   );
 
-  /// Pollinations with FLUX, the one provider that needs no account at all.
+  /// Pollinations Classic, the one provider that needs no account at all.
   ///
-  /// It ignores the request shape and draws from the prompt alone, so the
-  /// studio asks for a flat pattern instead of a car, and the panel mask
-  /// clips the result onto the real body panels. The free tier answers one
-  /// image every 45 seconds per address.
+  /// The Classic endpoint ignores the requested model name and currently
+  /// serves its Sana model (max 768px, small corner logo the panel mask
+  /// clips away). It draws from the prompt alone, so the studio asks for a
+  /// flat pattern instead of a car. The free tier answers one image every
+  /// 45 seconds per address. The newer gen.pollinations.ai API is paid
+  /// (Pollen balance) and deliberately not used here.
   static const AiProvider pollinationsFlux = AiProvider(
     id: 'pollinations-flux',
-    label: 'Pollinations FLUX (no key)',
+    label: 'Pollinations Classic (no key)',
     vendor: 'Pollinations',
-    description: 'Free and no API key needed. Draws a flat pattern that the '
-        'panel mask clips onto the car. The free tier allows one image every '
-        '45 seconds.',
+    description:
+        'Free and no API key needed. Draws a flat pattern (Sana model, '
+        'max 768px) that the panel mask clips onto the car. One image '
+        'every 45 seconds.',
     kind: AiProviderKind.pollinations,
     baseUrl: 'https://image.pollinations.ai',
-    model: 'flux',
+    model: 'sana',
     supportsReferenceImage: false,
     requiresApiKey: false,
     followsReferenceLayout: false,

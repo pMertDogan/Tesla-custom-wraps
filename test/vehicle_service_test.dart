@@ -71,8 +71,10 @@ void main() {
     });
 
     test('the global example list covers every vehicle', () {
-      final total = VehicleService.getVehicles()
-          .fold<int>(0, (sum, vehicle) => sum + vehicle.exampleCount);
+      final total = VehicleService.getVehicles().fold<int>(
+        0,
+        (sum, vehicle) => sum + vehicle.exampleCount,
+      );
       expect(VehicleService.allExampleWrapPaths, hasLength(total));
     });
   });

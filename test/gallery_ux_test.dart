@@ -25,7 +25,10 @@ void main() {
 
     // The ready-made section sits below the hero and the vehicle carousel,
     // so it has to be scrolled into view before the tiles exist.
-    await tester.drag(find.byType(SingleChildScrollView), const Offset(0, -1600));
+    await tester.drag(
+      find.byType(SingleChildScrollView),
+      const Offset(0, -1600),
+    );
     await tester.pumpAndSettle();
 
     // Tiles are actions that open a preset in the studio, not decoration.

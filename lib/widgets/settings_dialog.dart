@@ -196,8 +196,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                   ),
                   value: _persistApiKey,
                   activeThumbColor: const Color(0xFF3D7BFF),
-                  onChanged: (value) =>
-                      setState(() => _persistApiKey = value),
+                  onChanged: (value) => setState(() => _persistApiKey = value),
                 ),
               ] else
                 Container(
@@ -209,17 +208,18 @@ class _SettingsDialogState extends State<SettingsDialog> {
                   ),
                   child: const Row(
                     children: [
-                      Icon(Icons.lock_open, color: Colors.greenAccent, size: 18),
+                      Icon(
+                        Icons.lock_open,
+                        color: Colors.greenAccent,
+                        size: 18,
+                      ),
                       SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           'This provider needs no API key. It works the moment '
                           'you press GENERATE WRAP. The free tier allows one '
                           'image every 45 seconds.',
-                          style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: 12,
-                          ),
+                          style: TextStyle(color: Colors.white70, fontSize: 12),
                         ),
                       ),
                     ],

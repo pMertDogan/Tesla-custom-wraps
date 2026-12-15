@@ -164,19 +164,19 @@ class WrapLayer {
 
   /// Compact JSON form, used to keep the layer stack across sessions.
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'type': type.name,
-        'name': name,
-        'visible': visible,
-        'opacity': opacity,
-        'x': x,
-        'y': y,
-        'scale': scale,
-        'color': color,
-        'text': text,
-        if (imageBytes != null) 'image': base64Encode(imageBytes!),
-        if (points.isNotEmpty) 'points': points,
-      };
+    'id': id,
+    'type': type.name,
+    'name': name,
+    'visible': visible,
+    'opacity': opacity,
+    'x': x,
+    'y': y,
+    'scale': scale,
+    'color': color,
+    'text': text,
+    if (imageBytes != null) 'image': base64Encode(imageBytes!),
+    if (points.isNotEmpty) 'points': points,
+  };
 
   /// Reads a layer written by [toJson].
   ///
