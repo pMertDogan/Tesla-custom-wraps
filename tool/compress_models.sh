@@ -2,7 +2,7 @@
 # Rebuilds the compressed 3D models that the web build serves.
 #
 # The originals in assets/models/ are the decompressed official app models
-# (71 MB). The viewer only needs the compressed copies in web/models/v2/ (19 MB):
+# (71 MB). The viewer only needs the compressed copies in web/models/v3/ (19 MB):
 # Draco for geometry, WebP for textures, a 0.5 simplify ratio and quantised
 # attributes. The Draco and Meshopt decoders ship in web/vendor/draco/, so the
 # page does not depend on a Google CDN at runtime.
@@ -24,13 +24,13 @@ cd "$root"
 command -v npx >/dev/null || { echo "npx is required (Node.js 18+)" >&2; exit 1; }
 command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 1; }
 
-mkdir -p web/models/v2 build/models
+mkdir -p web/models/v3 build/models
 
 echo "Baking wrap preview coordinates"
 python3 tool/bake_wrap_uvs.py --source assets/models --target build/models
 
 for source in build/models/*.glb; do
-  target="web/models/v2/$(basename "$source")"
+  target="web/models/v3/$(basename "$source")"
   echo "Compressing $source"
   # --prune-attributes false is what keeps TEXCOORD_1 alive: the optimiser
   # otherwise deletes any attribute no material references yet.
@@ -94,6 +94,12 @@ def fix(path):
     open(path, 'wb').write(out)
     print(f'fixed {path}: {len(bad)} defrost material(s)')
 
-for f in sorted(glob.glob('web/models/v2/*.glb')):
+for f in sorted(glob.glob('web/models/v3/*.glb')):
     fix(f)
 PYEOF
+
+# --- Drop showroom props (floor, light beams, projection planes) -----------
+# They are presentation-only geometry from the app UI. In a plain glTF viewer
+# they stretch the model's bounding box to ~17 m, so the 3D preview framed a
+# tiny car in a sea of black and the light wedges washed over the stage.
+python3 tool/strip_stage.py web/models/v3/*.glb

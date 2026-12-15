@@ -114,13 +114,19 @@ class WrapIdeaGenerator {
   List<WrapIdea> ideas({int count = 3}) {
     final result = <WrapIdea>[];
     final seen = <String>{};
+    final seenStyles = <String>{};
 
     // Bounded loop: the pools are large enough for any sane [count], and a
-    // duplicate would only ever cost one extra draw.
+    // duplicate would only ever cost one extra draw. Styles are kept distinct
+    // while the catalogue lasts, so the chips never show "Deep space" twice.
     var attempts = 0;
     while (result.length < count && attempts < count * 20) {
       attempts++;
       final idea = this.idea();
+      if (seenStyles.length < WrapStyle.presets.length &&
+          !seenStyles.add(idea.style.id)) {
+        continue;
+      }
       if (seen.add(idea.concept)) result.add(idea);
     }
     return result;

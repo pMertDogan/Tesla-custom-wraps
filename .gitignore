@@ -31,3 +31,5 @@ coverage/
 
 # Node tooling (npx fetches what the model pipeline needs)
 node_modules/
+
+__pycache__/

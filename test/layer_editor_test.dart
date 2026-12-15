@@ -3,10 +3,12 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tesla_custom_wraps/models/wrap_layer.dart';
 import 'package:tesla_custom_wraps/services/layer_store.dart';
 import 'package:tesla_custom_wraps/services/wrap_compositor.dart';
+import 'package:tesla_custom_wraps/widgets/layer_canvas.dart';
 
 /// A plain opaque canvas to draw the layers on.
 Uint8List _canvas(int width, int height, {int r = 0, int g = 0, int b = 0}) {
@@ -207,5 +209,75 @@ void main() {
         isNull,
       );
     });
+  });
+
+  testWidgets('a text layer can be dragged to a new position', (tester) async {
+    double? movedX;
+    double? movedY;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 300,
+              height: 300,
+              child: LayerCanvas(
+                design: MemoryImage(_canvas(64, 64)),
+                layers: [WrapLayer.text(id: 't', text: 'MOVE', scale: 0.15)],
+                aspectRatio: 1,
+                onLayerMoved: (index, x, y) {
+                  movedX = x;
+                  movedY = y;
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.text('MOVE'), const Offset(45, 30));
+    await tester.pumpAndSettle();
+
+    expect(movedX, isNotNull);
+    expect(movedY, isNotNull);
+    expect(movedX!, greaterThan(0.5));
+    expect(movedY!, greaterThan(0.5));
+  });
+
+  testWidgets('the canvas keeps the design aspect ratio in a wide box', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 400,
+              height: 200,
+              child: LayerCanvas(
+                design: MemoryImage(_canvas(64, 64)),
+                layers: const [],
+                aspectRatio: 2,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The square design would be stretched to 400 px wide without the ratio;
+    // with 2:1 it fills the 400x200 box exactly.
+    final canvas = tester.getSize(
+      find.descendant(
+        of: find.byType(LayerCanvas),
+        matching: find.byType(GestureDetector),
+      ),
+    );
+    expect(canvas.width, 400);
+    expect(canvas.height, 200);
   });
 }

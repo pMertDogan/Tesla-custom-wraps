@@ -190,23 +190,30 @@ void main() {
     // Two views, not four: the UV atlas and the reference render used to have
     // tabs of their own and only got in the way.
     expect(find.byType(ChoiceChip), findsNWidgets(2));
-    expect(find.widgetWithText(ChoiceChip, 'DESIGN'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '2D'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, '3D'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, 'TEMPLATE'), findsNothing);
     expect(find.widgetWithText(ChoiceChip, 'VEHICLE'), findsNothing);
 
-    // On the 3D view the hint would sit on top of the car and the opacity
-    // slider would do nothing, because the texture is baked into the model.
+    // On the 3D view the hint would sit on top of the car and the 2D controls
+    // would do nothing, because the 3D view has its own camera toolbar.
     await tester.tap(find.widgetWithText(ChoiceChip, '3D'));
     await tester.pumpAndSettle();
     expect(find.text('PICK A READY-MADE WRAP OR START BLANK'), findsNothing);
     expect(find.byTooltip('Adjust Opacity'), findsNothing);
+    expect(find.byTooltip('Adjust Zoom'), findsNothing);
 
-    // The zoom control applies to every view, so it stays.
-    expect(find.byTooltip('Adjust Zoom'), findsOneWidget);
+    // The 3D toolbar offers the camera presets, spin, reset and preview save.
+    expect(find.byTooltip('Three-quarter view'), findsOneWidget);
+    expect(find.byTooltip('Front view'), findsOneWidget);
+    expect(find.byTooltip('Side view'), findsOneWidget);
+    expect(find.byTooltip('Rear view'), findsOneWidget);
+    expect(find.byTooltip('Auto-rotate'), findsOneWidget);
+    expect(find.byTooltip('Reset view'), findsOneWidget);
+    expect(find.byTooltip('Save the 3D view as a PNG'), findsOneWidget);
   });
 
-  testWidgets('Export explains what is missing instead of being disabled', (
+  testWidgets('Export is disabled until there is a design', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(1920, 1080);
@@ -227,16 +234,10 @@ void main() {
     final export = find.widgetWithText(ElevatedButton, 'EXPORT WRAP');
     expect(export, findsOneWidget);
 
-    // The button is live without a design, so it can say what to do next.
+    // Nothing to export yet: the button is visible but not clickable, instead
+    // of being a live CTA that can only apologise.
     final button = tester.widget<ElevatedButton>(export);
-    expect(button.onPressed, isNotNull);
-
-    await tester.tap(export);
-    await tester.pump();
-    expect(
-      find.text('Pick a ready-made wrap or start blank, then export it.'),
-      findsOneWidget,
-    );
+    expect(button.onPressed, isNull);
   });
 
   testWidgets('Template facts sit above the AI controls in the sidebar', (
@@ -265,6 +266,19 @@ void main() {
       tester.getTopLeft(rules).dy,
       lessThan(tester.getTopLeft(find.text('AI PROVIDER')).dy),
     );
+  });
+
+  test('the browser provider list drops endpoints that refuse CORS', () {
+    final browser = AiProviderCatalog.providersFor(web: true)
+        .map((provider) => provider.id)
+        .toList();
+    final native = AiProviderCatalog.providersFor(web: false);
+
+    expect(browser.first, 'pollinations-flux');
+    expect(browser, isNot(contains('openai-gpt-image-1')));
+    expect(browser, isNot(contains('cloudflare-flux-2-dev')));
+    expect(native, contains(AiProviderCatalog.openAiGptImage));
+    expect(native, contains(AiProviderCatalog.cloudflareFlux2Dev));
   });
 
   test('the provider that needs no account leads the picker', () {

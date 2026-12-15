@@ -92,6 +92,14 @@ class AiProvider {
   /// Where users can obtain an API key.
   final String? docsUrl;
 
+  /// Whether the endpoint sends CORS headers, which the web build needs.
+  ///
+  /// OpenAI and Cloudflare Workers AI answer the browser's preflight with a
+  /// `405`/missing headers, so in the browser build a request to them can
+  /// never leave the page. They stay available on native builds and behind a
+  /// user-supplied proxy.
+  final bool worksInBrowser;
+
   const AiProvider({
     required this.id,
     required this.label,
@@ -105,6 +113,7 @@ class AiProvider {
     this.requiresApiKey = true,
     this.followsReferenceLayout = true,
     this.docsUrl,
+    this.worksInBrowser = true,
   });
 
   /// Whether the user is expected to override the base URL.
@@ -194,6 +203,7 @@ class AiProviderCatalog {
     model: 'gpt-image-1',
     supportsReferenceImage: false,
     docsUrl: 'https://platform.openai.com/api-keys',
+    worksInBrowser: false,
   );
 
   /// OpenAI `dall-e-3`.
@@ -208,6 +218,7 @@ class AiProviderCatalog {
     model: 'dall-e-3',
     supportsReferenceImage: false,
     docsUrl: 'https://platform.openai.com/api-keys',
+    worksInBrowser: false,
   );
 
   /// Any OpenAI-compatible gateway (LiteLLM, OpenRouter, a local proxy...).
@@ -308,6 +319,17 @@ class AiProviderCatalog {
     customOpenAi,
   ];
 
+  /// Providers a given target can actually reach.
+  ///
+  /// The browser build drops the endpoints that refuse CORS requests; native
+  /// builds keep the whole catalogue.
+  static List<AiProvider> providersFor({required bool web}) => web
+      ? [
+          for (final provider in all)
+            if (provider.worksInBrowser) provider,
+        ]
+      : List.of(all);
+
   /// Cloudflare Workers AI with FLUX 2 dev, the strongest free option.
   static const AiProvider cloudflareFlux2Dev = AiProvider(
     id: 'cloudflare-flux-2-dev',
@@ -325,6 +347,7 @@ class AiProviderCatalog {
     supportsReferenceImage: true,
     bodyFormat: AiBodyFormat.multipart,
     docsUrl: 'https://dash.cloudflare.com/profile/api-tokens',
+    worksInBrowser: false,
   );
 
   /// Cloudflare Workers AI with FLUX 2 Klein 9B.
@@ -344,6 +367,7 @@ class AiProviderCatalog {
     supportsReferenceImage: true,
     bodyFormat: AiBodyFormat.multipart,
     docsUrl: 'https://dash.cloudflare.com/profile/api-tokens',
+    worksInBrowser: false,
   );
 
   /// Cloudflare Workers AI with FLUX 2 Klein 4B.
@@ -367,6 +391,7 @@ class AiProviderCatalog {
     supportsReferenceImage: true,
     bodyFormat: AiBodyFormat.multipart,
     docsUrl: 'https://dash.cloudflare.com/profile/api-tokens',
+    worksInBrowser: false,
   );
 
   /// Cloudflare Workers AI with FLUX 1 schnell, the cheapest of all.
@@ -389,6 +414,7 @@ class AiProviderCatalog {
     model: '@cf/black-forest-labs/flux-1-schnell',
     supportsReferenceImage: false,
     docsUrl: 'https://dash.cloudflare.com/profile/api-tokens',
+    worksInBrowser: false,
   );
 
   /// Pollinations Classic, the one provider that needs no account at all.

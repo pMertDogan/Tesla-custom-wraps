@@ -424,7 +424,7 @@ void main() {
 
     await _pumpStudio(tester, state, vehicle: modelS);
 
-    expect(find.widgetWithText(ChoiceChip, 'DESIGN'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '2D'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, '3D'), findsOneWidget);
   });
 
@@ -454,6 +454,92 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.byType(SnackBar), findsWidgets);
+  });
+
+  testWidgets('the empty studio can browse ready-made wraps', (tester) async {
+    final state = AppState(aiService: AiService());
+    await state.load();
+    await _pumpStudio(tester, state);
+
+    await tester.tap(find.text('BROWSE READY-MADE WRAPS'));
+    await tester.pumpAndSettle();
+    expect(find.text('READY-MADE WRAPS'), findsOneWidget);
+
+    final tiles = find.bySemanticsLabel(RegExp(r'^Open Cybertruck wrap'));
+    expect(tiles, findsWidgets);
+    await tester.ensureVisible(tiles.first);
+    await tester.pumpAndSettle();
+    await tester.tap(tiles.first);
+    await tester.pumpAndSettle();
+
+    expect(state.history, hasLength(1));
+    expect(find.text('STUDIO: CYBERTRUCK'), findsOneWidget);
+  });
+
+  testWidgets('the studio vehicle picker switches vehicles', (tester) async {
+    final state = AppState(aiService: AiService());
+    await state.load();
+    await _pumpStudio(tester, state);
+
+    await tester.tap(find.byTooltip('Change vehicle'));
+    await tester.pumpAndSettle();
+    expect(find.text('CHOOSE YOUR TESLA'), findsOneWidget);
+
+    await tester.tap(find.text('Model 3'));
+    await tester.pumpAndSettle();
+    expect(find.text('STUDIO: MODEL 3'), findsOneWidget);
+  });
+
+  testWidgets('the studio install guide explains the Paint Shop steps', (
+    tester,
+  ) async {
+    final state = AppState(aiService: AiService());
+    await state.load();
+    await _pumpStudio(tester, state);
+
+    await tester.tap(find.byTooltip('How to put it on your Tesla'));
+    await tester.pumpAndSettle();
+    expect(find.text('PUT IT ON YOUR TESLA'), findsOneWidget);
+    expect(find.textContaining('Creations'), findsOneWidget);
+    expect(find.textContaining('Toybox'), findsOneWidget);
+  });
+
+  testWidgets('a drag moves a text layer on the preview', (tester) async {
+    final state = AppState(aiService: AiService());
+    await state.load();
+    final vehicle = VehicleService.getVehicles().first;
+    final preset = await loadPresetDesign(
+      vehicle,
+      '${vehicle.folder}/example/Camo_Blue.png',
+    );
+    state.setLayers(preset.id, [
+      WrapLayer.text(id: 'movable', text: 'MOVE ME', scale: 0.12),
+    ]);
+
+    await tester.pumpWidget(
+      AppScope(
+        state: state,
+        child: MaterialApp(
+          home: StudioPage(vehicle: vehicle, initialDesign: preset),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Presets open on the car; the 2D sheet is one tap away.
+    await tester.tap(find.widgetWithText(ChoiceChip, '2D'));
+    await tester.pumpAndSettle();
+
+    final before = state.layersFor(preset.id).first;
+    expect(before.x, 0.5);
+    expect(before.y, 0.5);
+
+    await tester.drag(find.text('MOVE ME'), const Offset(60, 40));
+    await tester.pumpAndSettle();
+
+    final after = state.layersFor(preset.id).first;
+    expect(after.x, greaterThan(before.x));
+    expect(after.y, greaterThan(before.y));
   });
 
   test('the prompt builder keeps an empty concept valid', () {

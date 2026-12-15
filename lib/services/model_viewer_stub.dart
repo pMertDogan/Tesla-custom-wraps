@@ -8,6 +8,19 @@ import 'package:material_ui/material_ui.dart';
 /// vehicle reference render.
 const bool viewerPlatformSupportsModel = false;
 
+/// Camera controls are browser-only; these no-ops keep the studio screen free
+/// of conditional imports.
+bool setViewerAutoRotate(bool on) => false;
+
+/// Camera controls are browser-only.
+bool setViewerView(String name) => false;
+
+/// Camera controls are browser-only.
+bool resetViewerView() => false;
+
+/// Preview image export is browser-only.
+Future<bool> saveViewerImage(String fileName) async => false;
+
 /// Builds the 3D view.
 ///
 /// This is the non-browser implementation and is never called: [VehicleViewer]

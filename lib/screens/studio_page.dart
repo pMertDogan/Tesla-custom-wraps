@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -11,8 +12,10 @@ import '../models/wrap_layer.dart';
 import '../services/ai_service.dart';
 import '../services/export_service.dart';
 import '../services/image_source.dart';
+import '../services/platform_support.dart' show isWebPlatform;
 import '../services/prompt_builder.dart';
 import '../services/template_masker.dart';
+import '../services/vehicle_service.dart';
 import '../services/vehicle_viewer.dart';
 import '../services/wrap_compositor.dart';
 import '../services/wrap_ideas.dart';
@@ -21,6 +24,7 @@ import '../state/app_scope.dart';
 import '../state/app_state.dart';
 import '../widgets/layer_canvas.dart';
 import '../widgets/settings_dialog.dart';
+import '../widgets/wrap_tile.dart';
 
 /// What the preview area is showing.
 ///
@@ -113,6 +117,18 @@ class _StudioPageState extends State<StudioPage> {
   double _zoom = 1;
   bool _didRestoreInitialDesign = false;
 
+  /// Last generation error, shown inline until the next attempt.
+  String? _lastError;
+
+  /// When the keyless provider accepts its next request (45 s free tier).
+  DateTime? _freeReadyAt;
+  Timer? _cooldownTimer;
+
+  /// 3D camera state mirrored in the toolbar.
+  bool _autoRotate = false;
+  String _cameraView = 'three-quarter';
+  bool _savingPreview = false;
+
   /// Ideas offered under the prompt box.
   late List<WrapIdea> _suggestions = _ideas.ideas();
 
@@ -162,6 +178,7 @@ class _StudioPageState extends State<StudioPage> {
 
   @override
   void dispose() {
+    _cooldownTimer?.cancel();
     _promptController.dispose();
     super.dispose();
   }
@@ -203,6 +220,7 @@ class _StudioPageState extends State<StudioPage> {
       await SettingsDialog.show(context);
       return;
     }
+    if (_freeCoolingDown) return;
 
     var concept = _promptController.text.trim();
     var styleId = _styleId;
@@ -223,11 +241,15 @@ class _StudioPageState extends State<StudioPage> {
       _promptController.text = concept;
     }
 
+    final startedAt = DateTime.now();
+
     setState(() {
       _isGenerating = true;
       _styleId = styleId;
+      _lastError = null;
     });
 
+    String? failure;
     try {
       final prompt = WrapPromptBuilder.build(
         concept: concept,
@@ -259,7 +281,12 @@ class _StudioPageState extends State<StudioPage> {
         _layers = <WrapLayer>[];
         _undo.clear();
         _redo.clear();
-        _mode = PreviewMode.design;
+        // A freshly generated wrap is a full-body artwork: show it on the car
+        // first. The flat print file is one tap away under DESIGN.
+        _mode = PreviewMode.model3d;
+        _cameraView = 'three-quarter';
+        _autoRotate = false;
+        _lastError = null;
       });
       _notify(
         '${invented == null ? 'Wrap generated' : 'Wrap invented and generated'} '
@@ -268,28 +295,91 @@ class _StudioPageState extends State<StudioPage> {
         '${result.units == null ? '' : ' Usage: ${result.units} neurons'}',
       );
     } on AiException catch (error) {
-      _notify(error.message);
+      failure = error.message;
+      _fail(error.message);
     } on ExportException catch (error) {
-      _notify(error.message);
+      failure = error.message;
+      _fail(error.message);
     } on Object catch (error) {
-      // Anything the pipeline did not anticipate (a corrupt payload, an
-      // out of memory image) is reported instead of ending up as an
-      // unhandled async error.
-      _notify('The wrap could not be generated. Try again.');
+      const message = 'The wrap could not be generated. Try again.';
+      failure = message;
+      _fail(message);
       debugPrint('Wrap generation failed: $error');
     } finally {
       if (mounted) {
         setState(() => _isGenerating = false);
       }
+      // The keyless provider answers one request per 45 seconds per address.
+      // Start the wait at the moment of the request, not at the reply, so a
+      // slow response does not push the next allowed request further out.
+      if (!provider.requiresApiKey) {
+        _armFreeCooldown(startedAt, failure);
+      }
     }
+  }
+
+  /// Whether the keyless provider's 45 second window is still closed.
+  bool get _freeCoolingDown {
+    final readyAt = _freeReadyAt;
+    return readyAt != null && DateTime.now().isBefore(readyAt);
+  }
+
+  /// Whole seconds until the keyless provider accepts another request.
+  int get _freeCooldownSeconds {
+    final readyAt = _freeReadyAt;
+    if (readyAt == null) return 0;
+    final ms = readyAt.difference(DateTime.now()).inMilliseconds;
+    return ms <= 0 ? 0 : (ms / 1000).ceil();
+  }
+
+  /// Closes the keyless provider's 45 second window after an attempt.
+  void _armFreeCooldown(DateTime startedAt, String? failure) {
+    var readyAt = startedAt.add(const Duration(seconds: 45));
+    if (failure != null) {
+      final match = RegExp(
+        r'try again in (\d+) seconds',
+        caseSensitive: false,
+      ).firstMatch(failure);
+      if (match != null) {
+        readyAt = DateTime.now().add(
+          Duration(seconds: int.parse(match.group(1)!)),
+        );
+      }
+    }
+    if (!readyAt.isAfter(DateTime.now())) {
+      if (mounted) setState(() => _freeReadyAt = null);
+      return;
+    }
+    if (mounted) setState(() => _freeReadyAt = readyAt);
+    _cooldownTimer?.cancel();
+    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_freeReadyAt == null || !DateTime.now().isBefore(_freeReadyAt!)) {
+        timer.cancel();
+        setState(() => _freeReadyAt = null);
+      } else {
+        setState(() {});
+      }
+    });
+  }
+
+  /// Records a generation error so the sidebar can show it inline.
+  void _fail(String message) {
+    if (!mounted) return;
+    setState(() => _lastError = message);
   }
 
   /// Generates a wrap from a randomly invented style and concept.
   Future<void> _surpriseMe() async {
+    if (_freeCoolingDown) return;
     final idea = _ideas.idea();
     setState(() {
       _suggestions = _ideas.ideas();
       _styleId = idea.style.id;
+      _lastError = null;
     });
     _promptController.text = idea.concept;
     await _generate(idea: idea);
@@ -314,7 +404,12 @@ class _StudioPageState extends State<StudioPage> {
       final design = await _conform(bytes, label);
       if (!mounted) return false;
       _loadReadyDesign(design);
-      _notify('Preset "$label" loaded. Try the 3D tab, then export.');
+      setState(() {
+        _mode = PreviewMode.model3d;
+        _cameraView = 'three-quarter';
+        _autoRotate = false;
+      });
+      _notify('Preset "$label" loaded. Preview it on the car, tweak it, or export it.');
       return true;
     } on Object catch (error) {
       debugPrint('Preset load failed: $error');
@@ -357,6 +452,7 @@ class _StudioPageState extends State<StudioPage> {
       _redo.clear();
       _drawing = false;
       _mode = PreviewMode.design;
+      _lastError = null;
       if (_promptController.text.trim().isEmpty) {
         _promptController.text = design.prompt;
       }
@@ -407,7 +503,6 @@ class _StudioPageState extends State<StudioPage> {
   void _selectDesign(AppState state, WrapDesign design) {
     setState(() {
       _design = design;
-      _mode = PreviewMode.design;
       _layersDesignId = design.id;
       _layers = List.of(state.layersFor(design.id));
       _undo.clear();
@@ -458,6 +553,7 @@ class _StudioPageState extends State<StudioPage> {
     final layer = await _showTextDialog();
     if (layer == null) return;
     _updateLayers([..._layers, layer]);
+    _notify('Text added. Drag it on the preview to reposition it.');
   }
 
   Future<void> _addLogoLayer() async {
@@ -482,7 +578,17 @@ class _StudioPageState extends State<StudioPage> {
         bytes: layerImageBytes(picked.bytes),
       ),
     ]);
-    _notify('Logo "${picked.name}" added to the wrap.');
+    _notify('Logo "${picked.name}" added. Drag it on the preview to reposition it.');
+  }
+
+  /// Moves a text or logo layer after a drag on the preview.
+  void _onLayerMoved(int index, double x, double y) {
+    if (index < 0 || index >= _layers.length) return;
+    final current = _layers[index];
+    if ((current.x - x).abs() < 0.001 && (current.y - y).abs() < 0.001) return;
+    final next = List<WrapLayer>.of(_layers);
+    next[index] = current.copyWith(x: x, y: y);
+    _updateLayers(next);
   }
 
   void _onStrokeEnd(List<double> points) {
@@ -555,11 +661,25 @@ class _StudioPageState extends State<StudioPage> {
       }
       final saved = await WrapSaver.save(wrap);
       if (!mounted) return;
-      _notify(
-        'Saved ${wrap.fileNameWithExtension} '
-        '(${wrap.width}x${wrap.height}, ${wrap.sizeInMegabytes.toStringAsFixed(2)} MB, '
-        'Tesla-ready)${saved.isEmpty ? '' : ' -> $saved'}',
-      );
+      setState(() => _lastError = null);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'Saved ${wrap.fileNameWithExtension} '
+              '(${wrap.width}x${wrap.height}, ${wrap.sizeInMegabytes.toStringAsFixed(2)} MB, '
+              'Tesla-ready)${saved.isEmpty ? '' : ' -> $saved'}',
+            ),
+            backgroundColor: StudioColors.surfaceHigh,
+            duration: const Duration(seconds: 6),
+            action: SnackBarAction(
+              label: 'HOW TO INSTALL',
+              textColor: const Color(0xFF8AB4FF),
+              onPressed: _showInstallGuide,
+            ),
+          ),
+        );
     } on ExportException catch (error) {
       _notify(error.message);
     } on Object catch (error) {
@@ -584,6 +704,124 @@ class _StudioPageState extends State<StudioPage> {
     return WrapExporter.sanitizeFileName(prompt);
   }
 
+  /// Shows the steps for loading an exported PNG in Tesla Paint Shop.
+  Future<void> _showInstallGuide() {
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: StudioColors.surfaceHigh,
+        title: const Text(
+          'PUT IT ON YOUR TESLA',
+          style: TextStyle(fontSize: 18, letterSpacing: 1.2),
+        ),
+        content: SizedBox(
+          width: 520,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _guideStep(
+                  '1',
+                  'EXPORT THE WRAP',
+                  'EXPORT WRAP saves a PNG that already passes the Paint Shop '
+                      'rules: 512–1024 px, max 1 MB, transparent outside the '
+                      'body panels, and a safe file name.',
+                ),
+                _guideStep(
+                  '2',
+                  'UPLOAD IT — TESLA APP',
+                  'Open the Tesla app (4.59 or newer) → Creations → Wrap → '
+                      'Upload and pick the PNG. The car needs software 2026.26 '
+                      'or newer.',
+                ),
+                _guideStep(
+                  '3',
+                  'OR USE A USB STICK',
+                  'Copy the PNG into a folder named Wraps at the root of an '
+                      'exFAT or FAT32 USB stick. The stick must not hold map '
+                      'or firmware updates.',
+                ),
+                _guideStep(
+                  '4',
+                  'PICK IT IN THE CAR',
+                  'On the touchscreen: Toybox → Paint Shop → Wraps, then choose '
+                      'your design.',
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Your designs and API keys stay in this browser. Nothing is '
+                  'uploaded to a server.',
+                  style: TextStyle(color: Colors.white38, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('GOT IT'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _guideStep(String number, String title, String body) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 24,
+            height: 24,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: StudioColors.aiAccent.withAlpha(36),
+              shape: BoxShape.circle,
+            ),
+            child: Text(
+              number,
+              style: const TextStyle(
+                color: Color(0xFF8AB4FF),
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  body,
+                  style: const TextStyle(
+                    color: Colors.white60,
+                    fontSize: 12.5,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _notify(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -595,6 +833,278 @@ class _StudioPageState extends State<StudioPage> {
           duration: const Duration(seconds: 4),
         ),
       );
+  }
+
+  // ---------------------------------------------------------------------
+  // Pickers: ready-made wraps and vehicle
+  // ---------------------------------------------------------------------
+
+  /// Opens the current vehicle's ready-made wraps as a sheet in the studio.
+  Future<void> _openReadyMadePicker() async {
+    final vehicle = widget.vehicle;
+    if (vehicle.exampleWraps.isEmpty) return;
+
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: StudioColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (sheetContext) {
+        final maxHeight = MediaQuery.sizeOf(sheetContext).height * 0.82;
+        return SafeArea(
+          top: false,
+          child: SizedBox(
+            height: maxHeight,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 8, 0),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'READY-MADE WRAPS',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 1.5,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${vehicle.name} · tap a design to load it here',
+                              style: const TextStyle(
+                                color: Colors.white54,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close',
+                        icon: const Icon(Icons.close, color: Colors.white70),
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: GridView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+                    gridDelegate:
+                        const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 190,
+                          mainAxisSpacing: 12,
+                          crossAxisSpacing: 12,
+                          childAspectRatio: 0.9,
+                        ),
+                    itemCount: vehicle.exampleWraps.length,
+                    itemBuilder: (context, index) {
+                      final path = vehicle.exampleWraps[index];
+                      final label = path
+                          .split('/')
+                          .last
+                          .replaceAll('.png', '')
+                          .replaceAll('_', ' ');
+                      return WrapTile(
+                        assetPath: path,
+                        label: label,
+                        vehicleName: vehicle.name,
+                        dense: true,
+                        showVehicle: false,
+                        onTap: () => Navigator.of(sheetContext).pop(path),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (chosen == null || !mounted) return;
+    final label = chosen
+        .split('/')
+        .last
+        .replaceAll('.png', '')
+        .replaceAll('_', ' ');
+    await loadPreset(chosen, label);
+  }
+
+  /// Lets the user switch the vehicle without going back to the home page.
+  Future<void> _openVehiclePicker() async {
+    final vehicles = VehicleService.getVehicles();
+    final chosen = await showModalBottomSheet<TeslaModel>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: StudioColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (sheetContext) {
+        final maxHeight = MediaQuery.sizeOf(sheetContext).height * 0.82;
+        return SafeArea(
+          top: false,
+          child: SizedBox(
+            height: maxHeight,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 8, 0),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'CHOOSE YOUR TESLA',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 1.5,
+                              ),
+                            ),
+                            SizedBox(height: 4),
+                            Text(
+                              'Switching starts a fresh canvas for that model.',
+                              style: TextStyle(
+                                color: Colors.white54,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close',
+                        icon: const Icon(Icons.close, color: Colors.white70),
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 20),
+                    itemCount: vehicles.length,
+                    separatorBuilder: (_, _) =>
+                        const Divider(height: 1, color: Colors.white10),
+                    itemBuilder: (context, index) {
+                      final vehicle = vehicles[index];
+                      final selected = vehicle.id == widget.vehicle.id;
+                      return ListTile(
+                        onTap: () => Navigator.of(sheetContext).pop(vehicle),
+                        leading: SizedBox(
+                          width: 56,
+                          height: 40,
+                          child: Image.asset(
+                            vehicle.imagePath,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                        title: Text(
+                          vehicle.name,
+                          style: TextStyle(
+                            color: selected
+                                ? const Color(0xFF8AB4FF)
+                                : Colors.white,
+                            fontWeight: selected
+                                ? FontWeight.bold
+                                : FontWeight.w500,
+                          ),
+                        ),
+                        subtitle: Text(
+                          vehicle.description,
+                          style: const TextStyle(
+                            color: Colors.white38,
+                            fontSize: 12,
+                          ),
+                        ),
+                        trailing: selected
+                            ? const Icon(
+                                Icons.check_circle,
+                                color: Color(0xFF8AB4FF),
+                                size: 20,
+                              )
+                            : vehicle.glbPath != null
+                            ? const Text(
+                                '3D',
+                                style: TextStyle(
+                                  color: Colors.white38,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 1,
+                                ),
+                              )
+                            : null,
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (chosen == null || !mounted || chosen.id == widget.vehicle.id) return;
+    await Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (context) => StudioPage(vehicle: chosen)),
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // 3D camera controls
+  // ---------------------------------------------------------------------
+
+  void _setCameraView(String view) {
+    setState(() => _cameraView = view);
+    setVehicleViewerPreset(view);
+  }
+
+  void _toggleAutoRotate() {
+    final next = !_autoRotate;
+    setState(() => _autoRotate = next);
+    setVehicleViewerAutoRotate(next);
+  }
+
+  void _resetCamera() {
+    setState(() {
+      _cameraView = 'three-quarter';
+      _autoRotate = false;
+    });
+    resetVehicleViewer();
+  }
+
+  Future<void> _savePreviewImage() async {
+    if (_savingPreview || !has3dViewer) return;
+    final design = _design;
+    setState(() => _savingPreview = true);
+    final name = design == null
+        ? '${widget.vehicle.id}_preview.png'
+        : '${_exportName(design)}_preview.png';
+    final ok = await saveVehicleViewerImage(name);
+    if (!mounted) return;
+    setState(() => _savingPreview = false);
+    _notify(
+      ok
+          ? '3D preview saved as $name'
+          : 'Could not save the 3D preview. Try again.',
+    );
   }
 
   // ---------------------------------------------------------------------
@@ -624,14 +1134,52 @@ class _StudioPageState extends State<StudioPage> {
       backgroundColor: StudioColors.background,
       appBar: AppBar(
         backgroundColor: Colors.black,
-        title: Text(
-          'STUDIO: ${widget.vehicle.name.toUpperCase()}',
-          overflow: TextOverflow.ellipsis,
-          style: compact
-              ? const TextStyle(fontSize: 14, letterSpacing: 0.5)
-              : null,
+        title: Tooltip(
+          message: 'Change vehicle',
+          child: Semantics(
+            label: 'Change vehicle',
+            button: true,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: _openVehiclePicker,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        'STUDIO: ${widget.vehicle.name.toUpperCase()}',
+                        overflow: TextOverflow.ellipsis,
+                        style: compact
+                            ? const TextStyle(fontSize: 14, letterSpacing: 0.5)
+                            : null,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    const Icon(
+                      Icons.expand_more,
+                      size: 18,
+                      color: Colors.white70,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
         actions: [
+          Tooltip(
+            message: 'How to put it on your Tesla',
+            child: Semantics(
+              label: 'Open install guide',
+              button: true,
+              child: IconButton(
+                icon: const Icon(Icons.help_outline),
+                onPressed: _showInstallGuide,
+              ),
+            ),
+          ),
           Tooltip(
             message: 'Settings',
             child: Semantics(
@@ -650,10 +1198,13 @@ class _StudioPageState extends State<StudioPage> {
               label: 'Export wrap design',
               button: true,
               // A phone has no room for the label, so it collapses into an
-              // icon button.
+              // icon button. With nothing to export the action is disabled
+              // instead of being a live button that can only apologise.
               child: compact
                   ? IconButton(
-                      onPressed: _isExporting ? null : _export,
+                      onPressed: (_isExporting || _design == null)
+                          ? null
+                          : _export,
                       icon: _isExporting
                           ? const SizedBox(
                               height: 18,
@@ -663,10 +1214,9 @@ class _StudioPageState extends State<StudioPage> {
                           : const Icon(Icons.download),
                     )
                   : ElevatedButton.icon(
-                      // The button stays live without a design so it can
-                      // explain what is missing instead of sitting there
-                      // dead.
-                      onPressed: _isExporting ? null : _export,
+                      onPressed: (_isExporting || _design == null)
+                          ? null
+                          : _export,
                       icon: _isExporting
                           ? const SizedBox(
                               height: 16,
@@ -681,8 +1231,8 @@ class _StudioPageState extends State<StudioPage> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.white,
                         foregroundColor: Colors.black,
-                        disabledBackgroundColor: Colors.white24,
-                        disabledForegroundColor: Colors.black38,
+                        disabledBackgroundColor: Colors.white12,
+                        disabledForegroundColor: Colors.white24,
                       ),
                     ),
             ),
@@ -747,7 +1297,7 @@ class _StudioPageState extends State<StudioPage> {
       // and every control has to exist for keyboard and screen reader users
       // even when it is scrolled out of view.
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -758,23 +1308,21 @@ class _StudioPageState extends State<StudioPage> {
             const Text(
               'AI DESIGNER',
               style: TextStyle(
-                fontSize: 18,
+                fontSize: 17,
                 fontWeight: FontWeight.bold,
                 letterSpacing: 1.5,
                 color: Colors.white,
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 14),
             const Text(
               'AI PROVIDER',
               style: TextStyle(color: Colors.white54, fontSize: 12),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             _buildDropdown<String>(
               value: provider.id,
-              items: [
-                for (final item in AiProviderCatalog.all) (item.id, item.label),
-              ],
+              items: _providerOptions(provider),
               onChanged: (value) async {
                 await state.updateSettings(
                   state.settings.copyWith(providerId: value),
@@ -784,14 +1332,14 @@ class _StudioPageState extends State<StudioPage> {
             const SizedBox(height: 6),
             Text(
               _providerHint(provider),
-              style: const TextStyle(color: Colors.white38, fontSize: 11),
+              style: const TextStyle(color: Colors.white54, fontSize: 11),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 14),
             const Text(
               'STYLE',
               style: TextStyle(color: Colors.white54, fontSize: 12),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             _buildDropdown<String>(
               value: _styleId,
               items: [
@@ -799,7 +1347,7 @@ class _StudioPageState extends State<StudioPage> {
               ],
               onChanged: (value) => setState(() => _styleId = value),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 14),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -840,106 +1388,215 @@ class _StudioPageState extends State<StudioPage> {
               child: Semantics(
                 label: 'Generate wrap design',
                 child: ElevatedButton(
-                  onPressed: _isGenerating ? null : () => _generate(),
+                  onPressed: (_isGenerating || _freeCoolingDown)
+                      ? null
+                      : () => _generate(),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: StudioColors.aiAccent,
                     foregroundColor: Colors.white,
                     disabledBackgroundColor: StudioColors.aiAccent.withAlpha(
-                      90,
+                      70,
                     ),
-                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    padding: const EdgeInsets.symmetric(vertical: 16),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(8),
                     ),
                   ),
                   child: _isGenerating
-                      ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
+                      ? Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const SizedBox(
+                              height: 16,
+                              width: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              _isMasking
+                                  ? 'CLIPPING TO PANELS…'
+                                  : 'PAINTING YOUR WRAP…',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                                letterSpacing: 0.6,
+                              ),
+                            ),
+                          ],
                         )
                       : Text(
-                          _isMasking ? 'FINISHING...' : 'GENERATE WRAP',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
+                          _freeCoolingDown
+                              ? 'NEXT FREE IMAGE IN ${_freeCooldownSeconds}s'
+                              : 'GENERATE WRAP',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 0.4,
+                          ),
                         ),
                 ),
               ),
             ),
+            if (_lastError != null) ...[
+              const SizedBox(height: 10),
+              _buildErrorBanner(_lastError!),
+            ],
             const SizedBox(height: 10),
-            Tooltip(
-              message: 'Start from a blank canvas instead of generating',
-              child: Semantics(
-                label: 'Start blank canvas',
-                button: true,
-                child: OutlinedButton.icon(
-                  onPressed: _isGenerating ? null : _startBlankCanvas,
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                  label: const Text('START BLANK'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Colors.white24),
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
+            Row(
+              children: [
+                Expanded(
+                  child: Tooltip(
+                    message: 'Start from a blank canvas instead of generating',
+                    child: Semantics(
+                      label: 'Start blank canvas',
+                      button: true,
+                      child: OutlinedButton.icon(
+                        onPressed: _isGenerating ? null : _startBlankCanvas,
+                        icon: const Icon(Icons.edit_outlined, size: 16),
+                        label: const Text('START BLANK'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          disabledForegroundColor: Colors.white24,
+                          side: const BorderSide(color: Colors.white24),
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 14,
+                            horizontal: 6,
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.4,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Tooltip(
-              message: 'Invent a style and a concept, then generate',
-              child: Semantics(
-                label: 'Surprise me with a wrap',
-                button: true,
-                child: OutlinedButton.icon(
-                  onPressed: _isGenerating ? null : _surpriseMe,
-                  icon: const Icon(Icons.casino_outlined, size: 18),
-                  label: const Text('SURPRISE ME'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Colors.white24),
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Tooltip(
+                    message: 'Invent a style and a concept, then generate',
+                    child: Semantics(
+                      label: 'Surprise me with a wrap',
+                      button: true,
+                      child: OutlinedButton.icon(
+                        onPressed: (_isGenerating || _freeCoolingDown)
+                            ? null
+                            : _surpriseMe,
+                        icon: const Icon(Icons.casino_outlined, size: 16),
+                        label: const Text('SURPRISE ME'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          disabledForegroundColor: Colors.white24,
+                          side: const BorderSide(color: Colors.white24),
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 14,
+                            horizontal: 6,
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.4,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
+              ],
             ),
-            const Divider(height: 48, color: Colors.white10),
-            const Text(
-              'PREVIEW CONTROLS',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 1,
-                color: Colors.white,
+            if (_mode == PreviewMode.design) ...[
+              const Divider(height: 36, color: Colors.white10),
+              const Text(
+                'PREVIEW CONTROLS',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1,
+                  color: Colors.white,
+                ),
               ),
-            ),
-            const SizedBox(height: 16),
-            // Opacity only affects the generated artwork, so it is hidden in
-            // the template and vehicle views instead of sitting there dead.
-            if (_mode == PreviewMode.design)
+              const SizedBox(height: 12),
+              // Opacity only affects the flat artwork; the 3D view bakes the
+              // texture, so both controls belong to the design view only.
               _buildControlSlider(
                 'Opacity',
                 _overlayOpacity,
                 (value) => setState(() => _overlayOpacity = value),
               ),
-            _buildControlSlider(
-              'Zoom',
-              _zoom,
-              (value) => setState(() => _zoom = value),
-              min: 0.5,
-              max: 3,
-              divisions: 10,
-              semanticLabel: 'Zoom level',
-            ),
+              _buildControlSlider(
+                'Zoom',
+                _zoom,
+                (value) => setState(() => _zoom = value),
+                min: 0.5,
+                max: 3,
+                divisions: 10,
+                semanticLabel: 'Zoom level',
+              ),
+            ],
           ],
         ),
+      ),
+    );
+  }
+
+  /// Providers the current platform can actually use.
+  ///
+  /// In the browser, providers without CORS headers cannot be reached at all,
+  /// so listing them only leads to a guaranteed error.
+  List<(String, String)> _providerOptions(AiProvider current) {
+    final providers = AiProviderCatalog.providersFor(web: isWebPlatform);
+    final items = [for (final item in providers) (item.id, item.label)];
+    if (!providers.any((item) => item.id == current.id)) {
+      items.insert(0, (current.id, current.label));
+    }
+    return items;
+  }
+
+  /// Inline generation error with a retry hint.
+  Widget _buildErrorBanner(String message) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 9, 4, 9),
+      decoration: BoxDecoration(
+        color: const Color(0xFF3A1518),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFF7F1D1D)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 2),
+            child: Icon(Icons.error_outline, color: Color(0xFFFF8B8B), size: 16),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(
+                color: Color(0xFFFFC9C9),
+                fontSize: 12,
+                height: 1.35,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Dismiss',
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            icon: const Icon(Icons.close, color: Color(0xFFFFC9C9), size: 16),
+            onPressed: () => setState(() => _lastError = null),
+          ),
+        ],
       ),
     );
   }
@@ -961,7 +1618,7 @@ class _StudioPageState extends State<StudioPage> {
 
   Widget _buildTemplateInfo() {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
         color: Colors.white.withAlpha(8),
         borderRadius: BorderRadius.circular(8),
@@ -970,37 +1627,49 @@ class _StudioPageState extends State<StudioPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'TEMPLATE',
-            style: TextStyle(
-              fontSize: 11,
-              letterSpacing: 1.2,
-              color: Colors.white54,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '${widget.vehicle.templateWidth} x ${widget.vehicle.templateHeight} px',
-            style: const TextStyle(color: Colors.white, fontSize: 13),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            _mask == null
-                ? 'Panel mask unavailable'
-                : 'Panel mask active - artwork is clipped to the body panels',
-            style: TextStyle(
-              color: _mask == null ? Colors.orange : Colors.greenAccent,
-              fontSize: 11,
-            ),
+          Row(
+            children: [
+              const Text(
+                'TEMPLATE',
+                style: TextStyle(
+                  fontSize: 11,
+                  letterSpacing: 1.2,
+                  color: Colors.white54,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '${widget.vehicle.templateWidth} × '
+                '${widget.vehicle.templateHeight} px',
+                style: const TextStyle(color: Colors.white, fontSize: 12),
+              ),
+            ],
           ),
           const SizedBox(height: 4),
+          Row(
+            children: [
+              Icon(
+                _mask == null ? Icons.error_outline : Icons.check_circle,
+                size: 12,
+                color: _mask == null ? Colors.orange : Colors.greenAccent,
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  _mask == null
+                      ? 'Panel mask unavailable'
+                      : 'Panel mask active · clipped to body panels',
+                  style: TextStyle(
+                    color: _mask == null ? Colors.orange : Colors.greenAccent,
+                    fontSize: 11,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
           const Text(
             'Export: PNG, 512-1024 px, max 1 MB',
-            style: TextStyle(color: Colors.white38, fontSize: 11),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'The export keeps the transparency of the template',
             style: TextStyle(color: Colors.white38, fontSize: 11),
           ),
         ],
@@ -1433,13 +2102,15 @@ class _StudioPageState extends State<StudioPage> {
           // controls would push the preview out of the screen. The image
           // matters more than the furniture around it.
           final cramped = constraints.maxHeight < 260;
+          final is3d = _mode == PreviewMode.model3d;
 
           return Column(
             children: [
               _buildModeSwitcher(),
               Expanded(child: _buildPreviewBody()),
               if (!cramped) _buildHistoryStrip(state),
-              if (!cramped) _buildViewportControls(),
+              if (!cramped)
+                is3d ? _build3dToolbar() : _buildViewportControls(),
             ],
           );
         },
@@ -1449,51 +2120,185 @@ class _StudioPageState extends State<StudioPage> {
 
   Widget _buildPreviewBody() {
     final design = _design;
-    final displayWidth = 800.0;
+    final ratio =
+        widget.vehicle.templateWidth / widget.vehicle.templateHeight;
 
     final body = switch (_mode) {
-      PreviewMode.design when design != null => LayerCanvas(
-        design: MemoryImage(design.bytes),
-        layers: _layers,
-        designOpacity: _overlayOpacity,
-        drawing: _drawing,
-        brushSize: _brushSize,
-        brushColor: _brushColor,
-        onStrokeEnd: _onStrokeEnd,
-      ),
-      // Empty studio: show the paintable template itself (white panels on
-      // transparent), so it is obvious where a design lands. The vehicle
-      // photo stays one tab away in the 3D preview.
-      PreviewMode.design =>
-        _templateBytes != null
-            ? Image.memory(
-                _templateBytes!,
-                width: displayWidth,
-                fit: BoxFit.contain,
-                gaplessPlayback: true,
-              )
-            : Image.asset(
-                widget.vehicle.imagePath,
-                width: displayWidth,
-                fit: BoxFit.contain,
+      PreviewMode.design when design != null => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: AspectRatio(
+            aspectRatio: ratio,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.white12),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x66000000),
+                    blurRadius: 24,
+                    offset: Offset(0, 10),
+                  ),
+                ],
               ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(11),
+                child: Container(
+                  color: const Color(0xFF24272D),
+                  child: LayerCanvas(
+                    design: MemoryImage(design.bytes),
+                    layers: _layers,
+                    designOpacity: _overlayOpacity,
+                    drawing: _drawing,
+                    brushSize: _brushSize,
+                    brushColor: _brushColor,
+                    onStrokeEnd: _onStrokeEnd,
+                    aspectRatio: ratio,
+                    onLayerMoved: _drawing ? null : _onLayerMoved,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      // Empty studio: the blank print sheet, faint panel layout included, so
+      // the 2D tab looks like the canvas it will become instead of a second
+      // copy of the 3D car.
+      PreviewMode.design => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: AspectRatio(
+            aspectRatio: ratio,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.white12),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x66000000),
+                    blurRadius: 24,
+                    offset: Offset(0, 10),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(11),
+                child: Container(
+                  color: const Color(0xFF24272D),
+                  padding: const EdgeInsets.all(26),
+                  child: Opacity(
+                    opacity: _templateBytes != null ? 0.32 : 0.55,
+                    child: _templateBytes != null
+                        ? Image.memory(
+                            _templateBytes!,
+                            fit: BoxFit.contain,
+                            gaplessPlayback: true,
+                          )
+                        : Image.asset(
+                            widget.vehicle.imagePath,
+                            fit: BoxFit.contain,
+                            filterQuality: FilterQuality.medium,
+                          ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
       PreviewMode.model3d => _build3dPreview(design),
     };
 
     return Stack(
       alignment: Alignment.center,
       children: [
-        Transform.scale(scale: _zoom, child: body),
+        if (_mode == PreviewMode.design)
+          Transform.scale(scale: _zoom, child: body)
+        else
+          Positioned.fill(child: body),
         // The hint belongs to the design view only.
         if (design == null && _mode == PreviewMode.design)
-          const Positioned(
-            bottom: 20,
-            child: Chip(
-              label: Text(
-                'PICK A READY-MADE WRAP OR START BLANK',
-                style: TextStyle(color: Colors.white70),
+          Positioned(
+            bottom: 18,
+            left: 16,
+            right: 16,
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+                decoration: BoxDecoration(
+                  color: Colors.black.withAlpha(205),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white24),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'PICK A READY-MADE WRAP OR START BLANK',
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 11,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ElevatedButton.icon(
+                          onPressed: _openReadyMadePicker,
+                          icon: const Icon(Icons.grid_view, size: 16),
+                          label: const Text('BROWSE READY-MADE WRAPS'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: Colors.black,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            textStyle: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 0.6,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                        ),
+                        Semantics(
+                          label: 'Start a blank canvas from the preview',
+                          button: true,
+                          child: OutlinedButton.icon(
+                            onPressed: _startBlankCanvas,
+                            icon: const Icon(Icons.edit_outlined, size: 16),
+                            label: const Text('START BLANK'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              side: const BorderSide(color: Colors.white38),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 12,
+                              ),
+                              textStyle: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.6,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-              backgroundColor: Colors.white12,
             ),
           ),
         if (_drawing)
@@ -1519,16 +2324,54 @@ class _StudioPageState extends State<StudioPage> {
               ],
             ),
           ),
+        if (_isGenerating)
+          Positioned.fill(
+            child: ColoredBox(
+              color: Colors.black.withAlpha(160),
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(
+                      height: 30,
+                      width: 30,
+                      child: CircularProgressIndicator(strokeWidth: 2.5),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      _isMasking
+                          ? 'CLIPPING TO THE BODY PANELS…'
+                          : 'PAINTING YOUR WRAP…',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      AppScope.of(context).provider.requiresApiKey
+                          ? 'Usually takes 5–20 seconds.'
+                          : 'Free model — can take up to 45 seconds.',
+                      style: const TextStyle(
+                        color: Colors.white54,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
 
   Widget _build3dPreview(WrapDesign? design) {
     if (vehicleModelUrl(widget.vehicle) == null) {
-      return Image.asset(
-        widget.vehicle.imagePath,
-        width: 800,
-        fit: BoxFit.contain,
+      return Center(
+        child: Image.asset(widget.vehicle.imagePath, fit: BoxFit.contain),
       );
     }
 
@@ -1536,13 +2379,48 @@ class _StudioPageState extends State<StudioPage> {
         'model3d:${design?.id ?? 'stock'}:'
         '${identityHashCode(_layers)}:${_layers.length}';
 
-    return _VehicleSceneView(
+    final scene = _VehicleSceneView(
       key: ValueKey(key),
       vehicle: widget.vehicle,
       baseArtwork: design == null
           ? null
           : (_rawArtwork[design.id] ?? design.bytes),
       layers: List<WrapLayer>.of(_layers),
+    );
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(0, -0.25),
+              radius: 1.05,
+              colors: [Color(0xFF232830), Color(0xFF06070A)],
+            ),
+          ),
+        ),
+        scene,
+        if (has3dViewer)
+          const Positioned(
+            left: 0,
+            right: 0,
+            top: 10,
+            child: IgnorePointer(
+              child: Center(
+                child: Text(
+                  'DRAG TO ROTATE · SCROLL TO ZOOM',
+                  style: TextStyle(
+                    color: Colors.white38,
+                    fontSize: 10,
+                    letterSpacing: 1.1,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -1561,7 +2439,7 @@ class _StudioPageState extends State<StudioPage> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _modeChip('DESIGN', PreviewMode.design),
+              _modeChip('2D', PreviewMode.design),
               if (hasModel) _modeChip('3D', PreviewMode.model3d),
               if (!hasModel)
                 Padding(
@@ -1638,7 +2516,10 @@ class _StudioPageState extends State<StudioPage> {
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(6),
-                  child: Image.memory(design.bytes, fit: BoxFit.cover),
+                  child: ColoredBox(
+                    color: const Color(0xFFE6E8EC),
+                    child: Image.memory(design.bytes, fit: BoxFit.contain),
+                  ),
                 ),
               ),
             ),
@@ -1694,6 +2575,173 @@ class _StudioPageState extends State<StudioPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// The 3D camera bar: view presets, auto-rotate, reset and "save image".
+  Widget _build3dToolbar() {
+    return Container(
+      height: 60,
+      color: Colors.white.withAlpha(5),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: Row(
+          children: [
+            _cameraButton('3/4', 'three-quarter', 'Three-quarter view'),
+            _cameraButton('FRONT', 'front', 'Front view'),
+            _cameraButton('SIDE', 'side', 'Side view'),
+            _cameraButton('REAR', 'rear', 'Rear view'),
+            const SizedBox(width: 4),
+            Container(width: 1, height: 22, color: Colors.white12),
+            const SizedBox(width: 4),
+            Tooltip(
+              message: _autoRotate ? 'Stop auto-rotate' : 'Auto-rotate',
+              child: Semantics(
+                label: 'Toggle auto-rotate',
+                button: true,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: _toggleAutoRotate,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.threesixty,
+                          size: 20,
+                          color: _autoRotate
+                              ? StudioColors.aiAccent
+                              : Colors.white70,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'SPIN',
+                          style: TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8,
+                            color: _autoRotate
+                                ? StudioColors.aiAccent
+                                : Colors.white70,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Tooltip(
+              message: 'Reset view',
+              child: Semantics(
+                label: 'Reset 3D view',
+                button: true,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: _resetCamera,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.restart_alt,
+                          size: 20,
+                          color: Colors.white70,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'RESET',
+                          style: TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8,
+                            color: Colors.white70,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Tooltip(
+              message: 'Save the 3D view as a PNG',
+              child: Semantics(
+                label: 'Save 3D preview image',
+                button: true,
+                child: TextButton.icon(
+                  onPressed: (_savingPreview || !has3dViewer)
+                      ? null
+                      : _savePreviewImage,
+                  icon: _savingPreview
+                      ? const SizedBox(
+                          height: 14,
+                          width: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.photo_camera_outlined, size: 18),
+                  label: const Text('SAVE IMAGE'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    disabledForegroundColor: Colors.white24,
+                    textStyle: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _cameraButton(String label, String view, String tooltip) {
+    final selected = _cameraView == view;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      child: Tooltip(
+        message: tooltip,
+        child: Semantics(
+          label: tooltip,
+          button: true,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(7),
+            onTap: () => _setCameraView(view),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: selected ? Colors.white : Colors.white.withAlpha(12),
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(
+                  color: selected ? Colors.white : Colors.white24,
+                ),
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: selected ? Colors.black : Colors.white70,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.6,
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

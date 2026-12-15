@@ -22,11 +22,15 @@ templates.
 4. **Clip to the panels** — the result is masked against the template so the
    body panels carry the artwork and the shut lines stay clean.
 5. **Edit** — text, logo and freehand brush layers on top of the generated
-   artwork, with undo/redo, visibility and opacity per layer.
+   artwork, with undo/redo, visibility and opacity per layer. Text and logos
+   are dragged straight onto position on the preview.
 6. **Preview in 3D** — the vehicle model with the wrap on its body, rotatable
-   and zoomable. Two tabs only: the design and the car.
+   and zoomable, with camera presets (3/4, front, side, rear), auto-rotate,
+   reset and **SAVE IMAGE** for a shareable PNG. Two tabs only: the flat 2D
+   print file and the 3D car.
 7. **Export** — a PNG that satisfies every requirement of Tesla's Paint Shop,
-   layer stack included.
+   layer stack included, plus a built-in guide for the Tesla app and USB
+   upload steps.
 
 ## Requirements
 
@@ -93,16 +97,35 @@ Undo and redo cover every change. The stack is stored per design
 the pixels at export time by `WrapCompositor`, so the preview, the 3D model and
 the exported file always show the same wrap.
 
+Text and logo layers can be dragged anywhere on the preview. The canvas always
+keeps the template's aspect ratio, so a stroke or a layer lands on the same
+pixels in the preview and in the exported PNG even in a very wide window.
+
+The studio can switch vehicle from its title (no trip back to the home page),
+and the empty state's **BROWSE READY-MADE WRAPS** button opens the current
+vehicle's designs in a sheet, so there is no dead end.
+
 ## 3D preview
 
 The **3D** tab shows the vehicle model with the current design on its body. The
-studio has two tabs, not four: the UV template and the reference render used to
-have their own, but the template is an implementation detail of the export and
-the render adds nothing next to the car.
+studio has two tabs: **2D** (the flat print file that gets exported) and **3D**
+(the car). The UV template and the reference render used to have tabs of their
+own, but the template is an implementation detail of the export and the render
+adds nothing next to the 3D car.
 
-- The models live in `web/models/v2/` and are 18.5 MB together, down from 71 MB:
+- The models live in `web/models/v3/` and are 18.5 MB together, down from 71 MB:
   Draco geometry, WebP textures, a 0.5 simplify ratio and quantised attributes.
   `tool/compress_models.sh` rebuilds them from `assets/models/`.
+- The official models carry showroom-only geometry (ground shadow plane,
+  headlight/taillight projection quads, light beams). `tool/strip_stage.py`
+  removes those nodes during the build: left in, they stretch the bounding box
+  to ~17 m, so the viewer auto-framed a tiny car in a black void and painted
+  light wedges over the stage.
+- The 3D toolbar exposes named camera views (`3/4`, `front`, `side`, `rear`),
+  auto-rotate, reset and **SAVE IMAGE**, which downloads the current view as a
+  PNG. `web/viewer.js` bridges those controls to `<model-viewer>`. The vendored
+  `model-viewer.min.js` has its default Draco URL rewritten to `vendor/draco/`
+  so the decoder is served from this site, never from Google's CDN.
 - The preview runs in the browser build only. It uses the
   `<model-viewer>` element, which is downloaded when the 3D tab is opened
   together with its Draco decoder (`web/vendor/`), so neither the home page nor
@@ -518,7 +541,7 @@ That is about 80 MB of assets on top of the engine, and only the images a
 screen actually shows are downloaded: the example gallery loads its tiles on
 demand.
 The 71 MB of original GLB models in `assets/models/` stay out of the bundle;
-the compressed copies in `web/models/v2/` are served as static files and fetched
+the compressed copies in `web/models/v3/` are served as static files and fetched
 only when the 3D tab opens.
 
 ## Project structure
@@ -554,6 +577,8 @@ lib/
     app_state.dart              settings and session history
   widgets/
     settings_dialog.dart        provider configuration
+    layer_canvas.dart           editable 2D preview (draw, drag layers)
+    wrap_tile.dart              ready-made wrap card used by home, gallery and picker
 .github/workflows/            CI and GitHub Pages deployment
 deploy/nginx.conf             static hosting config for the Docker image
 Dockerfile                    release image, built on the stable Flutter SDK
@@ -576,7 +601,9 @@ and preserved proportions.
 
 | Script | What it does |
 | --- | --- |
-| `tool/compress_models.sh` | bakes the wrap coordinates, then compresses `assets/models/` into `web/models/v2/` |
+| `tool/compress_models.sh` | bakes the wrap UVs, compresses `assets/models/` into `web/models/v3/`, fixes the defrost planes and strips showroom props |
+| `tool/strip_stage.py` | removes the ground shadow, light beams and projection planes from the viewer GLBs |
+| `tool/post_build_web.py` | after a web build: content-addressed font URLs in `FontManifest.json` (cache-safe MIME fix) and cache-busted `flutter_bootstrap.js` / `main.dart.js` entry points |
 | `tool/bake_wrap_uvs.py` | writes `TEXCOORD_1` into the painted geometry (standard library only) |
 | `tool/render_uv_check.py` | software render of a model's paint through a texture, for checking UVs without a browser (needs NumPy) |
 

@@ -13,7 +13,11 @@ import '../models/wrap_layer.dart';
 /// produces the pixels.
 ///
 /// Layers use canvas-relative coordinates, so the preview and the export agree
-/// no matter how large the window is.
+/// no matter how large the window is. The canvas itself is always laid out at
+/// the design's own aspect ratio: the artwork and the layers share one
+/// rectangle, so a stroke or a layer lands on exactly the same pixels in the
+/// preview and in the exported file, even when the window is much wider than
+/// the template.
 class LayerCanvas extends StatefulWidget {
   /// The wrapped vehicle design, already clipped to the panel mask.
   final ImageProvider design;
@@ -39,6 +43,14 @@ class LayerCanvas extends StatefulWidget {
   /// Whether a drag paints a brush stroke.
   final bool drawing;
 
+  /// Design width divided by height (for example 1024 / 768 = 4 / 3).
+  final double aspectRatio;
+
+  /// Reports a text or logo layer dragged to a new canvas position.
+  ///
+  /// Arguments are the layer index and its new centre in 0..1 canvas units.
+  final void Function(int index, double x, double y)? onLayerMoved;
+
   /// Creates the canvas.
   const LayerCanvas({
     super.key,
@@ -50,6 +62,8 @@ class LayerCanvas extends StatefulWidget {
     this.brushSize = 0.02,
     this.brushColor = 0xFFFFFFFF,
     this.drawing = false,
+    this.aspectRatio = 1,
+    this.onLayerMoved,
   });
 
   @override
@@ -59,63 +73,92 @@ class LayerCanvas extends StatefulWidget {
 class _LayerCanvasState extends State<LayerCanvas> {
   final List<double> _stroke = <double>[];
 
+  /// Layer being dragged and its live position while the pointer is down.
+  int? _dragIndex;
+  double? _dragX;
+  double? _dragY;
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final size = constraints.biggest;
+        final available = constraints.biggest;
+        final ratio = widget.aspectRatio > 0 ? widget.aspectRatio : 1.0;
+        var width = available.width;
+        var height = width / ratio;
+        if (!height.isFinite || height > available.height) {
+          height = available.height;
+          width = height * ratio;
+        }
+        if (!width.isFinite || width <= 0) {
+          width = available.width;
+          height = available.height;
+        }
+        final size = Size(width, height);
 
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onPanStart: widget.drawing ? (_) => _start(size) : null,
-          onPanUpdate: widget.drawing
-              ? (details) => _extend(size, details)
-              : null,
-          onPanEnd: widget.drawing ? (_) => _finish() : null,
-          onPanCancel: widget.drawing ? _finish : null,
-          child: Stack(
-            fit: StackFit.expand,
-            alignment: Alignment.center,
-            children: [
-              Center(
-                child: Opacity(
-                  opacity: widget.designOpacity,
-                  child: Image(image: widget.design, fit: BoxFit.contain),
-                ),
-              ),
-              for (final layer in widget.layers)
-                if (layer.visible && !layer.isEmpty) _positioned(size, layer),
-              if (widget.drawing && _stroke.length >= 4)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: CustomPaint(
-                      painter: StrokePainter(
-                        points: _stroke,
-                        color: Color(widget.brushColor),
-                        thickness: widget.brushSize * size.width,
+        return Center(
+          child: SizedBox(
+            width: size.width,
+            height: size.height,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onPanStart: widget.drawing ? (_) => _start(size) : null,
+              onPanUpdate: widget.drawing
+                  ? (details) => _extend(size, details)
+                  : null,
+              onPanEnd: widget.drawing ? (_) => _finish() : null,
+              onPanCancel: widget.drawing ? _finish : null,
+              child: Stack(
+                fit: StackFit.expand,
+                alignment: Alignment.center,
+                children: [
+                  Center(
+                    child: Opacity(
+                      opacity: widget.designOpacity,
+                      child: Image(
+                        image: widget.design,
+                        fit: BoxFit.contain,
+                        width: size.width,
+                        height: size.height,
                       ),
                     ),
                   ),
-                ),
-              if (widget.drawing)
-                Positioned(
-                  top: 8,
-                  left: 0,
-                  right: 0,
-                  child: IgnorePointer(
-                    child: Center(
-                      child: Chip(
-                        avatar: const Icon(Icons.brush, size: 16),
-                        label: const Text(
-                          'DRAWING - DRAG ON THE WRAP',
-                          style: TextStyle(fontSize: 11),
+                  for (var i = 0; i < widget.layers.length; i++)
+                    if (widget.layers[i].visible && !widget.layers[i].isEmpty)
+                      _positioned(size, widget.layers[i], i),
+                  if (widget.drawing && _stroke.length >= 4)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: CustomPaint(
+                          painter: StrokePainter(
+                            points: _stroke,
+                            color: Color(widget.brushColor),
+                            thickness: widget.brushSize * size.width,
+                          ),
                         ),
-                        backgroundColor: Colors.black87,
                       ),
                     ),
-                  ),
-                ),
-            ],
+                  if (widget.drawing)
+                    Positioned(
+                      top: 8,
+                      left: 0,
+                      right: 0,
+                      child: IgnorePointer(
+                        child: Center(
+                          child: Chip(
+                            avatar: const Icon(Icons.brush, size: 16),
+                            label: const Text(
+                              'DRAWING - DRAG ON THE WRAP',
+                              style: TextStyle(fontSize: 11),
+                            ),
+                            backgroundColor: Colors.black87,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         );
       },
@@ -145,21 +188,26 @@ class _LayerCanvasState extends State<LayerCanvas> {
   }
 
   /// Places one layer on the canvas.
-  Widget _positioned(Size size, WrapLayer layer) {
+  Widget _positioned(Size size, WrapLayer layer, int index) {
     switch (layer.type) {
       case WrapLayerType.text:
-        return Align(
-          alignment: Alignment(layer.x * 2 - 1, layer.y * 2 - 1),
-          child: Opacity(
-            opacity: layer.opacity,
-            child: Text(
-              layer.text,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Color(layer.color),
-                fontSize: (layer.scale * size.width).clamp(6, 900),
-                fontWeight: FontWeight.bold,
-                letterSpacing: 1,
+        return _positionedMovable(
+          size,
+          layer,
+          index,
+          Align(
+            alignment: _alignmentFor(layer, index),
+            child: Opacity(
+              opacity: layer.opacity,
+              child: Text(
+                layer.text,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Color(layer.color),
+                  fontSize: (layer.scale * size.width).clamp(6, 900),
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1,
+                ),
               ),
             ),
           ),
@@ -168,15 +216,20 @@ class _LayerCanvasState extends State<LayerCanvas> {
       case WrapLayerType.image:
         final bytes = layer.imageBytes;
         if (bytes == null) return const SizedBox.shrink();
-        return Align(
-          alignment: Alignment(layer.x * 2 - 1, layer.y * 2 - 1),
-          child: Opacity(
-            opacity: layer.opacity,
-            child: Image.memory(
-              layerImageBytes(bytes),
-              width: layer.scale * size.width,
-              fit: BoxFit.contain,
-              gaplessPlayback: true,
+        return _positionedMovable(
+          size,
+          layer,
+          index,
+          Align(
+            alignment: _alignmentFor(layer, index),
+            child: Opacity(
+              opacity: layer.opacity,
+              child: Image.memory(
+                layerImageBytes(bytes),
+                width: layer.scale * size.width,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
+              ),
             ),
           ),
         );
@@ -193,6 +246,58 @@ class _LayerCanvasState extends State<LayerCanvas> {
             ),
           ),
         );
+    }
+  }
+
+  Alignment _alignmentFor(WrapLayer layer, int index) {
+    final x = _dragIndex == index ? (_dragX ?? layer.x) : layer.x;
+    final y = _dragIndex == index ? (_dragY ?? layer.y) : layer.y;
+    return Alignment(x * 2 - 1, y * 2 - 1);
+  }
+
+  /// Wraps a text or logo layer in a drag gesture when moving is allowed.
+  Widget _positionedMovable(
+    Size size,
+    WrapLayer layer,
+    int index,
+    Widget child,
+  ) {
+    if (widget.drawing || widget.onLayerMoved == null) return child;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onPanStart: (_) {
+        setState(() {
+          _dragIndex = index;
+          _dragX = layer.x;
+          _dragY = layer.y;
+        });
+      },
+      onPanUpdate: (details) {
+        if (_dragIndex != index) return;
+        if (size.width <= 0 || size.height <= 0) return;
+        setState(() {
+          _dragX = ((_dragX ?? layer.x) + details.delta.dx / size.width)
+              .clamp(0.03, 0.97);
+          _dragY = ((_dragY ?? layer.y) + details.delta.dy / size.height)
+              .clamp(0.03, 0.97);
+        });
+      },
+      onPanEnd: (_) => _finishDrag(index),
+      onPanCancel: () => _finishDrag(index),
+      child: child,
+    );
+  }
+
+  void _finishDrag(int index) {
+    final x = _dragX;
+    final y = _dragY;
+    setState(() {
+      _dragIndex = null;
+      _dragX = null;
+      _dragY = null;
+    });
+    if (x != null && y != null) {
+      widget.onLayerMoved?.call(index, x, y);
     }
   }
 }

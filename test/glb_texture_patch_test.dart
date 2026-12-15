@@ -215,7 +215,7 @@ void main() {
     test('the shipped models carry wrap coordinates', () {
       // tool/bake_wrap_uvs.py runs before compression, so every model the
       // viewer downloads has TEXCOORD_1 on its painted primitives.
-      final directory = Directory('web/models/v2');
+      final directory = Directory('web/models/v3');
       expect(
         directory.existsSync(),
         isTrue,
@@ -263,8 +263,8 @@ void main() {
     });
 
     test('reports the paint materials of the real models', () {
-      // The nine compressed official models in web/models/v2/ drive the preview.
-      final directory = Directory('web/models/v2');
+      // The nine compressed official models in web/models/v3/ drive the preview.
+      final directory = Directory('web/models/v3');
       expect(
         directory.existsSync(),
         isTrue,
@@ -326,7 +326,7 @@ void main() {
     });
 
     test('the compressed models are small enough to deploy', () {
-      final files = Directory('web/models/v2')
+      final files = Directory('web/models/v3')
           .listSync()
           .whereType<File>()
           .where((file) => file.path.endsWith('.glb'));

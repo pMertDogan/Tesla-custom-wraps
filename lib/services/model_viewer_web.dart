@@ -12,9 +12,39 @@ external JSPromise<JSAny?> _loadViewer();
 @JS('studioViewer.attach')
 external void _attach(JSAny element, JSUint8Array bytes, JSString background);
 
+@JS('studioViewer.setAutoRotate')
+external JSBoolean _setAutoRotate(JSBoolean on);
+
+@JS('studioViewer.setView')
+external JSBoolean _setView(JSString name);
+
+@JS('studioViewer.resetView')
+external JSBoolean _resetView();
+
+@JS('studioViewer.saveImage')
+external JSPromise<JSBoolean> _saveImage(JSString fileName);
+
 /// Downloads the viewer bundle if it is not there yet.
 Future<void> _ensureViewer() async {
   await _loadViewer().toDart;
+}
+
+/// Turns the slow turntable rotation on or off.
+bool setViewerAutoRotate(bool on) => _setAutoRotate(on.toJS).toDart;
+
+/// Moves the camera to a named view (`three-quarter`, `front`, `side`, ...).
+bool setViewerView(String name) => _setView(name.toJS).toDart;
+
+/// Restores the default view and stops auto-rotation.
+bool resetViewerView() => _resetView().toDart;
+
+/// Saves the current 3D view as a PNG download.
+Future<bool> saveViewerImage(String fileName) async {
+  try {
+    return (await _saveImage(fileName.toJS).toDart).toDart;
+  } on Object {
+    return false;
+  }
 }
 
 /// Builds the 3D view with the `<model-viewer>` web component.

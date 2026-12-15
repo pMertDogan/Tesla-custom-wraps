@@ -33,7 +33,7 @@ void main() {
 
     expect(find.text('TESLA WRAP STUDIO'), findsOneWidget);
     expect(find.text('GET STARTED'), findsOneWidget);
-    expect(find.text('CHOOSE YOUR CANVAS'), findsOneWidget);
+    expect(find.text('CHOOSE YOUR TESLA'), findsOneWidget);
   });
 
   testWidgets('Studio page renders for a real vehicle', (tester) async {

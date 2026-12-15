@@ -12,7 +12,7 @@ import 'model_viewer_stub.dart'
 
 /// Builds the URL the 3D view loads the vehicle model from.
 ///
-/// The compressed models live in `web/models/v2/` (versioned path:
+/// The compressed models live in `web/models/v3/` (versioned path:
 /// the unversioned URL shipped with an `immutable` cache header, which
 /// pinned the broken red-glass GLBs in browsers for a year) rather than in the asset
 /// bundle: the originals are 71 MB, the compressed set is 19 MB, and only the
@@ -21,7 +21,7 @@ import 'model_viewer_stub.dart'
 String? vehicleModelUrl(TeslaModel model) {
   final path = model.glbPath;
   if (path == null || path.isEmpty) return null;
-  return 'models/v2/${path.split('/').last}';
+  return 'models/v3/${path.split('/').last}';
 }
 
 /// Whether this build can embed the 3D viewer at all.
@@ -30,6 +30,19 @@ String? vehicleModelUrl(TeslaModel model) {
 /// mobile and desktop builds keep the reference render and say so instead of
 /// showing an empty box.
 bool get has3dViewer => viewerPlatformSupportsModel;
+
+/// Turns the turntable rotation of the 3D preview on or off.
+bool setVehicleViewerAutoRotate(bool on) => setViewerAutoRotate(on);
+
+/// Moves the 3D camera to a named view (`three-quarter`, `front`, `side`, ...).
+bool setVehicleViewerPreset(String name) => setViewerView(name);
+
+/// Restores the default 3D camera view and stops auto-rotation.
+bool resetVehicleViewer() => resetViewerView();
+
+/// Saves the current 3D view as a PNG download.
+Future<bool> saveVehicleViewerImage(String name) =>
+    saveViewerImage(name);
 
 /// Bakes [layers] into [base] at the vehicle's template resolution.
 ///

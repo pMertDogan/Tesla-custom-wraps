@@ -50,6 +50,8 @@ void main() {
 
       expect(ideas, hasLength(4));
       expect(ideas.map((idea) => idea.concept).toSet(), hasLength(4));
+      // Two chips labelled "Deep space" next to each other read like a bug.
+      expect(ideas.map((idea) => idea.style.id).toSet(), hasLength(4));
     });
 
     test('a seeded generator is reproducible', () {

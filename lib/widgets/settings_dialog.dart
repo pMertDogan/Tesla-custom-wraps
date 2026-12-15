@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/ai_provider.dart';
 import '../models/ai_settings.dart';
+import '../services/platform_support.dart' show isWebPlatform;
 import '../state/app_scope.dart';
 
 /// Dialog for configuring the AI provider.
@@ -31,6 +32,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
 
   late String _providerId;
   late bool _persistApiKey;
+  late bool _showAdvanced;
   bool _obscureKey = true;
 
   @override
@@ -39,6 +41,9 @@ class _SettingsDialogState extends State<SettingsDialog> {
     final settings = AppScope.read(context).settings;
     _providerId = settings.providerId;
     _persistApiKey = settings.persistApiKey;
+    _showAdvanced =
+        (settings.modelOverride ?? '').isNotEmpty ||
+        (settings.baseUrlOverride ?? '').isNotEmpty;
     _apiKeyController = TextEditingController(text: settings.apiKey);
     _modelController = TextEditingController(
       text: settings.modelOverride ?? '',
@@ -93,6 +98,10 @@ class _SettingsDialogState extends State<SettingsDialog> {
   @override
   Widget build(BuildContext context) {
     final provider = AiProviderCatalog.byId(_providerId);
+    final reachable = AiProviderCatalog.providersFor(web: isWebPlatform);
+    final choices = reachable.any((item) => item.id == _providerId)
+        ? reachable
+        : [provider, ...reachable];
 
     return AlertDialog(
       backgroundColor: const Color(0xFF1E1E1E),
@@ -123,7 +132,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                     value: _providerId,
                     isExpanded: true,
                     dropdownColor: const Color(0xFF1E1E1E),
-                    items: AiProviderCatalog.all
+                    items: choices
                         .map(
                           (p) => DropdownMenuItem(
                             value: p.id,
@@ -144,7 +153,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
               const SizedBox(height: 8),
               Text(
                 provider.description,
-                style: const TextStyle(color: Colors.white38, fontSize: 12),
+                style: const TextStyle(color: Colors.white60, fontSize: 12),
               ),
               const SizedBox(height: 20),
               if (provider.requiresApiKey) ...[
@@ -225,52 +234,81 @@ class _SettingsDialogState extends State<SettingsDialog> {
                     ],
                   ),
                 ),
-              const SizedBox(height: 12),
-              const Text(
-                'MODEL (OPTIONAL)',
-                style: TextStyle(color: Colors.white54, fontSize: 12),
-              ),
               const SizedBox(height: 8),
-              TextField(
-                controller: _modelController,
-                autocorrect: false,
-                enableSuggestions: false,
-                style: const TextStyle(color: Colors.white),
-                decoration: InputDecoration(
-                  hintText: provider.model,
-                  hintStyle: const TextStyle(color: Colors.white24),
-                  helperText: 'Leave empty to use ${provider.model}',
-                  helperStyle: const TextStyle(color: Colors.white38),
-                  enabledBorder: OutlineInputBorder(
-                    borderSide: const BorderSide(color: Colors.white10),
+              Theme(
+                data: Theme.of(
+                  context,
+                ).copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(top: 6, bottom: 4),
+                  initiallyExpanded: _showAdvanced,
+                  onExpansionChanged: (open) => _showAdvanced = open,
+                  iconColor: Colors.white70,
+                  collapsedIconColor: Colors.white54,
+                  title: const Text(
+                    'ADVANCED — MODEL, BASE URL',
+                    style: TextStyle(
+                      color: Colors.white54,
+                      fontSize: 12,
+                      letterSpacing: 0.6,
+                    ),
                   ),
-                  focusedBorder: const OutlineInputBorder(
-                    borderSide: BorderSide(color: Color(0xFF3D7BFF)),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'BASE URL (OPTIONAL)',
-                style: TextStyle(color: Colors.white54, fontSize: 12),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _baseUrlController,
-                autocorrect: false,
-                enableSuggestions: false,
-                style: const TextStyle(color: Colors.white),
-                decoration: InputDecoration(
-                  hintText: provider.baseUrl,
-                  hintStyle: const TextStyle(color: Colors.white24),
-                  helperText: 'Use HTTPS for secure communication',
-                  helperStyle: const TextStyle(color: Colors.white38),
-                  enabledBorder: OutlineInputBorder(
-                    borderSide: const BorderSide(color: Colors.white10),
-                  ),
-                  focusedBorder: const OutlineInputBorder(
-                    borderSide: BorderSide(color: Color(0xFF3D7BFF)),
-                  ),
+                  children: [
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'MODEL (OPTIONAL)',
+                        style: TextStyle(color: Colors.white54, fontSize: 12),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _modelController,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      style: const TextStyle(color: Colors.white),
+                      decoration: InputDecoration(
+                        hintText: provider.model,
+                        hintStyle: const TextStyle(color: Colors.white24),
+                        helperText: 'Leave empty to use ${provider.model}',
+                        helperStyle: const TextStyle(color: Colors.white38),
+                        enabledBorder: OutlineInputBorder(
+                          borderSide: const BorderSide(color: Colors.white10),
+                        ),
+                        focusedBorder: const OutlineInputBorder(
+                          borderSide: BorderSide(color: Color(0xFF3D7BFF)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'BASE URL (OPTIONAL)',
+                        style: TextStyle(color: Colors.white54, fontSize: 12),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _baseUrlController,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      style: const TextStyle(color: Colors.white),
+                      decoration: InputDecoration(
+                        hintText: provider.baseUrl,
+                        hintStyle: const TextStyle(color: Colors.white24),
+                        helperText: 'Use HTTPS for secure communication',
+                        helperStyle: const TextStyle(color: Colors.white38),
+                        enabledBorder: OutlineInputBorder(
+                          borderSide: const BorderSide(color: Colors.white10),
+                        ),
+                        focusedBorder: const OutlineInputBorder(
+                          borderSide: BorderSide(color: Color(0xFF3D7BFF)),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

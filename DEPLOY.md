@@ -11,6 +11,14 @@ zone SSL mode `full`).
 - nginx vhost: `/etc/nginx/sites-available/wraps.763p.me` (443, self-signed
   origin cert `gastown` — Cloudflare terminates TLS at the edge)
 - DNS: Cloudflare zone `763p.me`, A record `wraps` (proxied)
+- The 3D viewer serves `models/v3/*.glb` with a one-year `immutable` cache
+  header. After changing models, bump the directory (`models/v4/`) or purge
+  the Cloudflare/browser cache.
+- The vhost sends `X-Content-Type-Options: nosniff`, so every font extension
+  must have a real MIME type. The vhost's `types` block maps `otf`, `ttf`,
+  `woff` and `woff2`; `/etc/nginx/mime.types` was missing `otf`/`ttf` and the
+  browser silently dropped every Material icon. The stock Debian mime.types
+  also lacks them — check this first when icons vanish.
 
 ## Deploy
 
@@ -19,6 +27,8 @@ export PATH=/opt/flutter-3.50.3-arm64/bin:$PATH
 cd /root/repos/Tesla-custom-wraps
 flutter test
 flutter build web --release --base-href "/"
+# Cache-safe font names + FontManifest rewrite (needs the fixed font MIME type).
+python3 tool/post_build_web.py build/web
 stamp=$(date +%Y%m%d%H%M%S)
 cp -a /var/www/tesla-wraps /var/www/tesla-wraps.bak-$stamp
 rsync -a --delete build/web/ /var/www/tesla-wraps/
@@ -26,12 +36,23 @@ chmod -R a+rX /var/www/tesla-wraps
 curl -sk https://wraps.763p.me/healthz
 ```
 
+`post_build_web.py` renames the icon fonts to content-addressed file names in
+`assets/FontManifest.json`. A CDN that cached a font with the old
+`application/octet-stream` response keeps refusing it for hours; the new URL
+makes the corrected `font/otf`/`font/ttf` Content-Type take effect at once.
+It also versions the entry points (`flutter_bootstrap.js?v=<hash>` in
+`index.html`, `main.dart.js?v=<hash>` inside the bootstrap) because Cloudflare
+and browsers cache `.js` for four hours under the same URL; with these query
+strings a deploy is live on the next page load.
+
 ## Model pipeline
 
 Official Tesla-app GLBs live in `assets/models/` (see `assets/models/README.md`).
-Compressed viewer copies in `web/models/v2/` are rebuilt with
-`tool/compress_models.sh`. Refreshing from a new app bundle needs the
-extractor + Meshopt decompression first — see that script's header.
+Compressed viewer copies in `web/models/v3/` are rebuilt with
+`tool/compress_models.sh` (bake UVs → Draco/WebP → fix defrost planes →
+`tool/strip_stage.py` removes ground/light-beam/projection props).
+Refreshing from a new app bundle needs the extractor + Meshopt decompression
+first — see that script's header.
 
 ## Rollback
 
@@ -40,7 +61,9 @@ Restore the timestamped `/var/www/tesla-wraps.bak-<stamp>` directory over
 
 ## Known limits
 
-- 3D preview chord/guide: wrap coordinates are a triplanar projection baked
-  into `TEXCOORD_1`, not Tesla's panel atlas. The exported PNG is exact.
+- What is exact: the exported PNG carries Tesla's panel mask. The 3D preview is
+  a triplanar projection baked into `TEXCOORD_1`, not Tesla's panel atlas, so
+  it shows the design in the right orientation and scale but not per-panel
+  accuracy on every panel.
 - GitHub push from this host's token lacks `contents:write` (403); deploys
   are built and shipped from this host. CI runs on GitHub when pushed.
