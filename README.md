@@ -100,7 +100,7 @@ studio has two tabs, not four: the UV template and the reference render used to
 have their own, but the template is an implementation detail of the export and
 the render adds nothing next to the car.
 
-- The models live in `web/models/` and are 8.3 MB together, down from 117 MB:
+- The models live in `web/models/` and are 18.5 MB together, down from 71 MB:
   Draco geometry, WebP textures, a 0.5 simplify ratio and quantised attributes.
   `tool/compress_models.sh` rebuilds them from `assets/models/`.
 - The preview runs in the browser build only. It uses the
@@ -108,8 +108,9 @@ the render adds nothing next to the car.
   together with its Draco decoder (`web/vendor/`), so neither the home page nor
   the 2D studio pays for it.
 - **The design goes where the car is, not where the author's UVs happened to
-  point.** The models are Sketchfab downloads whose UV sets were made for their
-  own textures; painting the wrap through them smeared the design and left
+  point.** The models are the official Tesla-app models exported to GLB;
+  their UV sets were made for the app's own paint materials, not for Tesla's
+  wrap atlas. Painting the wrap through them smeared the design and left
   holes. `tool/bake_wrap_uvs.py` therefore writes a second coordinate set
   (`TEXCOORD_1`) into the painted geometry: along the car and up its side for
   the flanks, along the car for bonnet, roof and boot, across the car for nose
@@ -121,9 +122,9 @@ the render adds nothing next to the car.
 - The texture is the exported atlas with its transparent gaps closed by growing
   every panel colour outwards (`WrapTexture`), so no holes appear on the body
   and the design stays where the artist put it.
-- Model coverage: 9 of the 12 vehicles. The Model S and Model X entries have no
-  model in this repository, so the studio offers no 3D tab for them and says so
-  instead of showing a photograph under a 3D label.
+- Model coverage: all 12 vehicles. Model S (2021+ and Plaid) shares the
+  Palladium GLB, Model 3 2024+ Standard/Performance shares the Highland
+  GLB, and Model Y 2025+ Performance/Premium shares the Juniper GLB.
 - What is exact and what is not: the exported PNG carries Tesla's panel mask, so
   the wrap on the car is pixel accurate. The 3D preview is a projection, not
   the atlas, so it shows the design in the right orientation and scale but not
@@ -507,16 +508,16 @@ spending credits.
 | Content | Size |
 | --- | --- |
 | Flutter engine, CanvasKit | about 2 MB compressed |
-| 3D models (5 files, fetched on demand) | 8.3 MB |
+| 3D models (9 files, fetched on demand) | 18.5 MB |
 | model-viewer + Draco decoder (on demand) | 1.8 MB |
 | Tesla templates (12 vehicles) | 1.5 MB |
 | Tesla reference renders and hero art | 4 MB |
 | Tesla example wraps (257 files) | 65 MB, fetched per tile |
 
-That is about 70 MB of assets on top of the engine, and only the images a
+That is about 80 MB of assets on top of the engine, and only the images a
 screen actually shows are downloaded: the example gallery loads its tiles on
 demand.
-The 117 MB of original GLB models in `assets/models/` stay out of the bundle;
+The 71 MB of original GLB models in `assets/models/` stay out of the bundle;
 the compressed copies in `web/models/` are served as static files and fetched
 only when the 3D tab opens.
 
@@ -584,7 +585,6 @@ and preserved proportions.
 - Material controls (metallic, roughness, gloss) on the 3D preview.
 - Exact 3D placement: the projection follows the car's shape, not Tesla's panel
   boundaries. Pixel-accurate previews need hand-authored UVs per vehicle.
-- 3D models for the Model S and Model X, the two vehicles without one.
 
 ## License
 

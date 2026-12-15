@@ -29,12 +29,12 @@ class GlbMaterialOverride {
   static const int maxTextureEdge = 1024;
 
   /// Names (lower case, matched as substrings) of the materials that carry
-  /// the car paint.
+  /// the car paint in generic models.
   ///
-  /// The five models in the repository do not agree on material names: the
-  /// Model 3 calls its paint `carpaint`, the Model Y calls it `Carro_Pintura`
-  /// and the Cybertruck calls it `Bodyl`. Everything else in those files is
-  /// trim.
+  /// Official Tesla-app exports mark paint materials directly in
+  /// `material.extras.godot.kind == 'car_paint'`; that metadata is checked
+  /// first in [paintMaterialIndices]. These names remain the fallback for
+  /// models without app metadata.
   static const List<String> paintMaterialNames = [
     'carpaint',
     'carro_pintura',
@@ -74,6 +74,14 @@ class GlbMaterialOverride {
     'plastic',
     'emblem',
   ];
+
+  /// Whether [material] explicitly carries the Tesla app's car-paint marker.
+  static bool isOfficialCarPaint(Map material) {
+    final extras = material['extras'];
+    if (extras is! Map) return false;
+    final godot = extras['godot'];
+    return godot is Map && godot['kind'] == 'car_paint';
+  }
 
   /// Whether [materialName] looks like the painted body of a car.
   static bool isPaintMaterial(String materialName) {
@@ -253,17 +261,25 @@ class GlbMaterialOverride {
 
   /// The material indices that carry the car paint.
   ///
-  /// Two strategies, in order:
+  /// Three strategies, in order:
   ///
-  /// 1. **By name.** The Model 3, the 2021 Model Y and the Cybertruck name
-  ///    their paint (`carpaint`, `Carro_Pintura`, `Bodyl`).
-  /// 2. **By surface.** The 2025 and 2026 Model Y call everything
-  ///    `Material_2125767099`, `black222`, … and have no node names to go by.
-  ///    There the painted body is taken to be the largest surfaces that are
-  ///    not trim, up to roughly a third of the mesh.
+  /// 1. **By app metadata.** Official Tesla-app models mark their paint with
+  ///    `extras.godot.kind == 'car_paint'` (`PaintSkybox`, `PaintMix`, ...).
+  /// 2. **By name.** Generic models name their paint (`carpaint`,
+  ///    `Carro_Pintura`, `Bodyl`, ...).
+  /// 3. **By surface.** When neither is available, the painted body is taken
+  ///    to be the largest surfaces that are not trim, up to roughly a third
+  ///    of the mesh.
   static List<int> paintMaterialIndices(Map<String, dynamic> json) {
     final materials = json['materials'];
     if (materials is! List || materials.isEmpty) return const [];
+
+    final official = <int>[];
+    for (var i = 0; i < materials.length; i++) {
+      final material = materials[i];
+      if (material is Map && isOfficialCarPaint(material)) official.add(i);
+    }
+    if (official.isNotEmpty) return official;
 
     final named = <int>[];
     final generic = <int>[];
@@ -336,7 +352,7 @@ class GlbMaterialOverride {
   /// Returns the material names that carry the paint.
   ///
   /// Used by the studio to say whether a model can show a wrap at all, and by
-  /// the tests to check the five shipped models.
+  /// the tests to check the shipped models.
   static List<String> paintMaterials(Uint8List glb) {
     final parsed = _Glb.parse(glb);
     if (parsed == null) return const [];

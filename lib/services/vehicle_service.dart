@@ -14,7 +14,7 @@ class VehicleService {
       name: 'Cybertruck',
       description: 'Futuristic design, built for any planet.',
       folder: 'cybertruck',
-      glbPath: 'models/tesla_cybertruck.glb',
+      glbPath: 'models/tesla-cybertruck.glb',
       templateWidth: 1024,
       templateHeight: 768,
       exampleNames: [
@@ -61,7 +61,7 @@ class VehicleService {
       name: 'Model 3',
       description: 'The best-selling electric sedan.',
       folder: 'model3',
-      glbPath: 'models/tesla_m3_model.glb',
+      glbPath: 'models/tesla-model-3-2017-2023.glb',
       templateWidth: 1024,
       templateHeight: 1024,
       exampleNames: [
@@ -92,7 +92,7 @@ class VehicleService {
       name: 'Model 3 (2024+) Standard',
       description: 'Refreshed Model 3 in Standard and Premium trim.',
       folder: 'model3-2024-base',
-      glbPath: 'models/tesla_m3_model.glb',
+      glbPath: 'models/tesla-model-3-2024-plus.glb',
       templateWidth: 1024,
       templateHeight: 1024,
       exampleNames: [
@@ -123,7 +123,7 @@ class VehicleService {
       name: 'Model 3 (2024+) Performance',
       description: 'Refreshed Model 3 Performance.',
       folder: 'model3-2024-performance',
-      glbPath: 'models/tesla_m3_model.glb',
+      glbPath: 'models/tesla-model-3-2024-plus.glb',
       templateWidth: 1024,
       templateHeight: 1024,
       exampleNames: [
@@ -154,6 +154,7 @@ class VehicleService {
       name: 'Model S (2021+)',
       description: 'Refreshed Model S sedan.',
       folder: 'models-2021',
+      glbPath: 'models/tesla-model-s-2021-plus.glb',
       templateWidth: 1024,
       templateHeight: 1024,
       exampleNames: [
@@ -184,6 +185,7 @@ class VehicleService {
       name: 'Model S (2025+) Plaid',
       description: 'Refreshed Model S Plaid.',
       folder: 'models-2025-plaid',
+      glbPath: 'models/tesla-model-s-2021-plus.glb',
       templateWidth: 1024,
       templateHeight: 1024,
       exampleNames: [
@@ -215,6 +217,7 @@ class VehicleService {
       name: 'Model X (2021+)',
       description: 'Refreshed Model X SUV.',
       folder: 'modelx-2021',
+      glbPath: 'models/tesla-model-x-2021-plus.glb',
       templateWidth: 1024,
       templateHeight: 1024,
       exampleNames: [
@@ -245,7 +248,7 @@ class VehicleService {
       name: 'Model Y',
       description: 'Versatile electric SUV.',
       folder: 'modely',
-      glbPath: 'models/2021_tesla_model_y.glb',
+      glbPath: 'models/tesla-model-y-2020-2024.glb',
       templateWidth: 1024,
       templateHeight: 1024,
       exampleNames: [
@@ -276,7 +279,7 @@ class VehicleService {
       name: 'Model Y (2025+) Standard',
       description: 'Refreshed Model Y in Standard trim.',
       folder: 'modely-2025-base',
-      glbPath: 'models/2025_tesla_model_y.glb',
+      glbPath: 'models/tesla-model-y-2025-standard.glb',
       templateWidth: 1024,
       templateHeight: 1024,
       exampleNames: [
@@ -307,7 +310,7 @@ class VehicleService {
       name: 'Model Y (2025+) Performance',
       description: 'Refreshed Model Y Performance.',
       folder: 'modely-2025-performance',
-      glbPath: 'models/2026_tesla_model_y_performance.glb',
+      glbPath: 'models/tesla-model-y-2025-plus.glb',
       templateWidth: 1024,
       templateHeight: 1024,
       exampleNames: [
@@ -338,7 +341,7 @@ class VehicleService {
       name: 'Model Y (2025+) Premium',
       description: 'Refreshed Model Y in Premium trim.',
       folder: 'modely-2025-premium',
-      glbPath: 'models/2025_tesla_model_y.glb',
+      glbPath: 'models/tesla-model-y-2025-plus.glb',
       templateWidth: 1024,
       templateHeight: 1024,
       exampleNames: [
@@ -369,7 +372,7 @@ class VehicleService {
       name: 'Model Y L',
       description: 'Long wheelbase Model Y.',
       folder: 'modely-l',
-      glbPath: 'models/2025_tesla_model_y.glb',
+      glbPath: 'models/tesla-model-y-long.glb',
       templateWidth: 1024,
       templateHeight: 1024,
       exampleNames: [

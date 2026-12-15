@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Bakes wrap preview texture coordinates into the vehicle models.
 
-The models in `assets/models/` come from Sketchfab and carry the UV sets their
-authors needed for their own textures. Those UVs have nothing to do with Tesla's
-wrap template, so painting a wrap texture through them produced a smeared
+The models in `assets/models/` do not use Tesla's wrap template as their
+author UV set, so painting a wrap texture through them produced a smeared
 pattern with holes: the preview was showing the design in places the file never
 intended.
 
@@ -16,6 +15,12 @@ that covers the wrap sensibly:
 
 Every other primitive (glass, tyres, lights, trim) keeps its own UVs and
 materials, so the preview stays readable.
+
+Official Tesla-app models carry the paint choice in material extras
+(`extras.godot.kind == "car_paint"`). Those materials are preferred over name
+heuristics because a body is split across several related PBR materials in the
+app exports. When no car-paint metadata is present, the previous name-based
+choice is kept as a fallback.
 
 The projection is not Tesla's panel layout - a model has no information about
 which triangle is a door and which is a wing. It is a stable, seamless way to
@@ -170,6 +175,21 @@ def is_paint(name):
     return any(paint in lower for paint in PAINT_NAMES)
 
 
+def is_official_car_paint(material):
+    extras = material.get("extras")
+    if not isinstance(extras, dict):
+        return False
+    godot = extras.get("godot")
+    return isinstance(godot, dict) and godot.get("kind") == "car_paint"
+
+
+def paint_material_indices(materials):
+    official = [i for i, m in enumerate(materials) if is_official_car_paint(m)]
+    if official:
+        return official
+    return [i for i, m in enumerate(materials) if is_paint(m.get("name"))]
+
+
 def identity():
     return [[1.0 if r == c else 0.0 for c in range(4)] for r in range(4)]
 
@@ -198,10 +218,9 @@ def bake(document, blob, scale_hint=None):
     """Rewrites the UVs of the painted primitives. Returns the count."""
     materials = document.get("materials", [])
 
-    # Same choice the runtime makes (GlbMaterialOverride.paintMaterialIndices):
-    # materials named as paint, or - when the model names nothing useful - the
-    # largest surfaces that are not trim.
-    paint = [i for i, m in enumerate(materials) if is_paint(m.get("name"))]
+    # Official app models mark the paint materials explicitly. Fall back to
+    # the same name-based choice the runtime makes for generic models.
+    paint = paint_material_indices(materials)
     if not paint:
         counts = material_vertex_counts(document)
         total = sum(counts.values())

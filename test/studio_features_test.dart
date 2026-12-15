@@ -231,23 +231,19 @@ void main() {
     );
   });
 
-  testWidgets('a vehicle without a model offers no 3D tab', (tester) async {
+  testWidgets('Model S now has a model and offers the 3D tab', (tester) async {
     final state = AppState(aiService: AiService());
     await state.load();
 
     final modelS = VehicleService.getVehicles()
-        .firstWhere((vehicle) => vehicle.glbPath == null);
+        .firstWhere((vehicle) => vehicle.id == 'models-2021');
+
+    expect(modelS.glbPath, isNotNull);
 
     await _pumpStudio(tester, state, vehicle: modelS);
 
-    // Two tabs become one: a 3D tab that could only show a photograph would
-    // promise something the app cannot deliver.
     expect(find.widgetWithText(ChoiceChip, 'DESIGN'), findsOneWidget);
-    expect(find.widgetWithText(ChoiceChip, '3D'), findsNothing);
-    expect(
-      find.text('No 3D model for the ${modelS.name}'),
-      findsOneWidget,
-    );
+    expect(find.widgetWithText(ChoiceChip, '3D'), findsOneWidget);
   });
 
   testWidgets('export includes the layer stack', (tester) async {

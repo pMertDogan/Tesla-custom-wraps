@@ -11,7 +11,7 @@ import 'model_viewer_stub.dart'
 /// Builds the URL the 3D view loads the vehicle model from.
 ///
 /// The compressed models live in `web/models/` rather than in the asset
-/// bundle: the originals are 117 MB, the compressed set is 8 MB, and only the
+/// bundle: the originals are 71 MB, the compressed set is 19 MB, and only the
 /// browser build has a viewer. Every platform reaches them through the same
 /// relative URL.
 String? vehicleModelUrl(TeslaModel model) {

@@ -115,6 +115,39 @@ void main() {
       expect(GlbMaterialOverride.isPaintMaterial('Carro_Pneu'), isFalse);
     });
 
+    test('prefers the Tesla app car_paint metadata over material names', () {
+      final json = {
+        'materials': [
+          {
+            'name': 'Exterior',
+            'extras': {
+              'godot': {'kind': 'pbr'},
+            },
+          },
+          {
+            'name': 'PaintSkybox',
+            'extras': {
+              'godot': {'kind': 'car_paint'},
+            },
+          },
+          {
+            'name': 'PaintMix',
+            'extras': {
+              'godot': {'kind': 'car_paint'},
+            },
+          },
+        ],
+      };
+
+      expect(GlbMaterialOverride.paintMaterialIndices(json), [1, 2]);
+      expect(
+        GlbMaterialOverride.isOfficialCarPaint(
+          (json['materials'] as List)[1] as Map,
+        ),
+        isTrue,
+      );
+    });
+
     test('adds a texture and points the paint material at it', () {
       final glb = _tinyGlb();
       final texture = img.encodePng(
@@ -228,7 +261,7 @@ void main() {
     });
 
     test('reports the paint materials of the real models', () {
-      // The five compressed models in web/models/ drive the 3D preview.
+      // The nine compressed official models in web/models/ drive the 3D preview.
       final directory = Directory('web/models');
       if (!directory.existsSync()) return;
 
@@ -275,8 +308,9 @@ void main() {
         total += file.lengthSync();
       }
       expect(files, isNotEmpty);
-      // 117 MB of originals have to stay well under the Pages limits.
-      expect(total, lessThan(15 * 1024 * 1024));
+      // The 71 MB of originals stay out of the deployed set; keep the
+      // compressed models comfortably below the Pages per-file limits.
+      expect(total, lessThan(24 * 1024 * 1024));
     });
   });
 

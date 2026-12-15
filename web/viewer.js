@@ -19,12 +19,13 @@
 
   /*
    * model-viewer reads `window.ModelViewerElement` when its script evaluates,
-   * so the decoder location has to be set before the script is injected. The
-   * Draco decoder is served from this site; without this the viewer would
-   * fetch it from a Google CDN.
+   * so the decoder locations have to be set before the script is injected.
+   * The decoders are served from this site; without this the viewer would
+   * fetch them from a Google CDN.
    */
   window.ModelViewerElement = window.ModelViewerElement || {};
   window.ModelViewerElement.dracoDecoderLocation = 'vendor/draco/';
+  window.ModelViewerElement.meshoptDecoderLocation = 'vendor/draco/';
 
   /** Downloads the viewer once and resolves when the element is defined. */
   function load() {

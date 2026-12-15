@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # Rebuilds the compressed 3D models that the web build serves.
 #
-# The originals in assets/models/ are 117 MB of uncompressed glTF. The viewer
-# only needs the compressed copies in web/models/, which are 6 MB together:
+# The originals in assets/models/ are the decompressed official app models
+# (71 MB). The viewer only needs the compressed copies in web/models/ (19 MB):
 # Draco for geometry, WebP for textures, a 0.5 simplify ratio and quantised
-# attributes. The Draco decoder ships in web/vendor/draco/, so the page does
-# not depend on a Google CDN at runtime.
+# attributes. The Draco and Meshopt decoders ship in web/vendor/draco/, so the
+# page does not depend on a Google CDN at runtime.
 #
 # Before compressing, the wrap preview coordinates are baked in with
 # tool/bake_wrap_uvs.py: the models carry their author's UV set, which has
 # nothing to do with the wrap template, so the preview writes its own second
 # UV set. The bake needs only the Python standard library.
+#
+# To refresh from a new Tesla app bundle, use the extractor first and
+# decompress Meshopt before baking: bake_wrap_uvs.py reads plain buffers.
 #
 #   ./tool/compress_models.sh
 set -euo pipefail

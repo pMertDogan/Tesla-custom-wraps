@@ -7,7 +7,7 @@ can be checked without a browser. Four views are written next to each other:
 three-quarter, left side, top and front.
 
     python3 tool/render_uv_check.py model3 --template model3/template.png \\
-        --glb web/models/tesla_m3_model.glb --out /tmp/check.png
+        --glb web/models/tesla-model-3-2024-plus.glb --out /tmp/check.png
 
 Requires numpy (pip install numpy).
 """
