@@ -1,11 +1,10 @@
-import 'dart:typed_data';
-
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
 import '../core/theme.dart';
 import '../models/tesla_model.dart';
 import '../models/wrap_design.dart';
+import '../services/export_service.dart';
 import '../services/vehicle_service.dart';
 import 'studio_page.dart';
 
@@ -146,20 +145,8 @@ class _GalleryPageState extends State<GalleryPage> {
     if (_loading.contains(entry.assetPath)) return;
     setState(() => _loading.add(entry.assetPath));
     try {
-      final data = await rootBundle.load(entry.assetPath);
-      final bytes = data.buffer.asUint8List();
+      final design = await loadPresetDesign(entry.vehicle, entry.assetPath);
       if (!mounted) return;
-
-      final label = entry.label;
-      final design = WrapDesign(
-        id: 'preset_${entry.vehicle.id}_${entry.fileName}',
-        modelId: entry.vehicle.id,
-        prompt: label,
-        bytes: bytes,
-        mimeType: 'image/png',
-        providerId: 'preset',
-        createdAt: DateTime.now(),
-      );
 
       await Navigator.push(
         context,
@@ -323,7 +310,18 @@ Future<WrapDesign> loadPresetDesign(
   String assetPath,
 ) async {
   final data = await rootBundle.load(assetPath);
-  final Uint8List bytes = data.buffer.asUint8List();
+  final raw = data.buffer.asUint8List();
+  // Most Tesla examples match the template exactly, but five Cybertruck
+  // examples are 1024x1024 squares. Conform every preset to the vehicle's
+  // atlas here so the preview, the 3D texture and the export all see the same
+  // pixels instead of letting each surface crop differently.
+  final bytes =
+      WrapExporter.coverCropToTemplate(
+        raw,
+        templateWidth: vehicle.templateWidth,
+        templateHeight: vehicle.templateHeight,
+      ) ??
+      raw;
   final fileName = assetPath.split('/').last;
   final label = fileName.replaceAll('.png', '').replaceAll('_', ' ');
   return WrapDesign(

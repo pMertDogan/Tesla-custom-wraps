@@ -3,7 +3,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tesla_custom_wraps/models/wrap_layer.dart';
+import 'package:tesla_custom_wraps/services/layer_store.dart';
 import 'package:tesla_custom_wraps/services/wrap_compositor.dart';
 
 /// A plain opaque canvas to draw the layers on.
@@ -14,6 +16,39 @@ Uint8List _canvas(int width, int height, {int r = 0, int g = 0, int b = 0}) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('LayerStore', () {
+    test('reads the double-encoded value the web build writes', () async {
+      final layer = WrapLayer.text(id: 'web_text', text: 'WEB QA');
+      SharedPreferences.setMockInitialValues({
+        'design.layers': jsonEncode(
+          jsonEncode({
+            'design_1': [layer.toJson()],
+          }),
+        ),
+      });
+
+      final loaded = await const LayerStore().load();
+
+      expect(loaded['design_1'], hasLength(1));
+      expect(loaded['design_1']!.single.text, 'WEB QA');
+    });
+
+    test('still reads the single-encoded value native builds write', () async {
+      final layer = WrapLayer.text(id: 'native_text', text: 'NATIVE QA');
+      SharedPreferences.setMockInitialValues({
+        'design.layers': jsonEncode({
+          'design_2': [layer.toJson()],
+        }),
+      });
+
+      final loaded = await const LayerStore().load();
+
+      expect(loaded['design_2']!.single.text, 'NATIVE QA');
+    });
+  });
+
   group('WrapLayer', () {
     test('survives a JSON round trip', () {
       final original = WrapLayer.brush(

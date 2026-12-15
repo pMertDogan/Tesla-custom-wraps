@@ -18,10 +18,10 @@ class AppState extends ChangeNotifier {
     required AiService aiService,
     SettingsService settingsService = const SettingsService(),
     LayerStore layerStore = const LayerStore(),
-  }) : _aiService = aiService,
-       _settingsService = settingsService,
-       _layerStore = layerStore,
-       _settings = AiSettings.empty;
+  }) : this._(aiService, settingsService, layerStore);
+
+  AppState._(this._aiService, this._settingsService, this._layerStore)
+    : _settings = AiSettings.empty;
 
   /// How many generated designs are kept in the session history.
   static const int historyLimit = 12;
@@ -94,10 +94,9 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// Adds a generated design to the session history.
+  /// Adds a design to the session history without discarding its saved layers.
   void addDesign(WrapDesign design) {
     _history.insert(0, design);
-    _layers.remove(design.id);
     if (_history.length > historyLimit) {
       _history.removeRange(historyLimit, _history.length);
     }

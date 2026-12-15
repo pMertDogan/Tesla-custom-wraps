@@ -6,7 +6,7 @@ publish_to: 'none'
 version: 1.0.0+1
 
 environment:
-  sdk: ^3.11.0
+  sdk: ^3.13.0
 
 dependencies:
   flutter:
@@ -21,6 +21,7 @@ dependencies:
   # to the DOM directly. Conditional imports keep it out of the mobile and
   # desktop builds.
   web: ^1.0.0
+  material_ui: ^1.11.0
 
 dev_dependencies:
   flutter_test:
@@ -31,7 +32,7 @@ flutter:
   uses-material-design: true
   assets:
     # The 3D vehicle models are *not* bundled: the web build serves the
-    # compressed copies from web/models/ (19 MB instead of 71 MB) and the
+    # compressed copies from web/models/v2/ (19 MB instead of 71 MB) and the
     # mobile and desktop builds have no 3D viewer. Keep the originals in
     # assets/models/ and rebuild the compressed set with
     # tool/compress_models.sh after changing them.

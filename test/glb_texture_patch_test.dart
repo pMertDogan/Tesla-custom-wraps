@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:tesla_custom_wraps/models/wrap_layer.dart';
 import 'package:tesla_custom_wraps/services/glb_texture_patch.dart';
 import 'package:tesla_custom_wraps/services/vehicle_viewer.dart';
 import 'package:tesla_custom_wraps/services/vehicle_service.dart';
@@ -214,8 +215,12 @@ void main() {
     test('the shipped models carry wrap coordinates', () {
       // tool/bake_wrap_uvs.py runs before compression, so every model the
       // viewer downloads has TEXCOORD_1 on its painted primitives.
-      final directory = Directory('web/models');
-      if (!directory.existsSync()) return;
+      final directory = Directory('web/models/v2');
+      expect(
+        directory.existsSync(),
+        isTrue,
+        reason: 'The compressed model directory must ship with the app',
+      );
 
       for (final file in directory.listSync().whereType<File>()) {
         if (!file.path.endsWith('.glb')) continue;
@@ -258,9 +263,13 @@ void main() {
     });
 
     test('reports the paint materials of the real models', () {
-      // The nine compressed official models in web/models/ drive the 3D preview.
-      final directory = Directory('web/models');
-      if (!directory.existsSync()) return;
+      // The nine compressed official models in web/models/v2/ drive the preview.
+      final directory = Directory('web/models/v2');
+      expect(
+        directory.existsSync(),
+        isTrue,
+        reason: 'The compressed model directory must ship with the app',
+      );
 
       for (final file in directory.listSync().whereType<File>()) {
         if (!file.path.endsWith('.glb')) continue;
@@ -273,6 +282,27 @@ void main() {
           reason: '${file.path} has no paintable material',
         );
       }
+    });
+  });
+
+  group('composeVehicleTexture', () {
+    test('keeps the template aspect ratio when layers force a resize', () {
+      final vehicle = VehicleService.getVehicles().firstWhere(
+        (v) => v.id == 'cybertruck',
+      );
+      final base = img.Image(width: 1024, height: 768, numChannels: 4);
+      img.fill(base, color: img.ColorRgba8(20, 20, 20, 255));
+
+      final result = composeVehicleTexture(
+        vehicle: vehicle,
+        base: Uint8List.fromList(img.encodePng(base)),
+        layers: [WrapLayer.text(id: 't', text: 'TESLA')],
+      );
+
+      final decoded = img.decodePng(result!)!;
+      expect(decoded.width, vehicle.templateWidth);
+      expect(decoded.height, vehicle.templateHeight);
+      expect(decoded.height, 768);
     });
   });
 
@@ -296,9 +326,10 @@ void main() {
     });
 
     test('the compressed models are small enough to deploy', () {
-      final files = Directory('web/models').listSync().whereType<File>().where(
-        (file) => file.path.endsWith('.glb'),
-      );
+      final files = Directory('web/models/v2')
+          .listSync()
+          .whereType<File>()
+          .where((file) => file.path.endsWith('.glb'));
 
       var total = 0;
       for (final file in files) {

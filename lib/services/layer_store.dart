@@ -8,9 +8,10 @@ import '../models/wrap_layer.dart';
 /// Keeps the layer stacks of a session between page reloads.
 ///
 /// The layers are small (text, brush points and a logo), so one JSON document
-/// under a single key is enough. Designs live in memory only, which means a
-/// stored stack is looked up by design id and simply never found again after a
-/// reload: that is why the store also caps how many stacks it keeps.
+/// under a single key is enough. Generated artwork lives in memory only;
+/// ready-made designs have deterministic ids, so their layer stacks can be
+/// restored when the same preset is reopened. The store caps how many stacks
+/// it keeps because generated design ids cannot be rediscovered after reload.
 class LayerStore {
   /// Creates a store.
   const LayerStore();
@@ -34,10 +35,14 @@ class LayerStore {
       if (raw == null || raw.isEmpty) return {};
 
       final decoded = jsonDecode(raw);
-      if (decoded is! Map) return {};
+      // SharedPreferences web JSON-encodes string values once more, so a
+      // browser round trip yields a JSON string containing the JSON document.
+      // Mobile and desktop return the document directly.
+      final document = decoded is String ? jsonDecode(decoded) : decoded;
+      if (document is! Map) return {};
 
       final result = <String, List<WrapLayer>>{};
-      decoded.forEach((designId, value) {
+      document.forEach((designId, value) {
         if (designId is! String || value is! List) return;
         final layers = <WrapLayer>[];
         for (final entry in value) {

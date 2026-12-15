@@ -1,13 +1,18 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tesla_custom_wraps/models/tesla_model.dart';
+import 'package:tesla_custom_wraps/models/wrap_layer.dart';
 import 'package:tesla_custom_wraps/screens/gallery_page.dart';
 import 'package:tesla_custom_wraps/screens/studio_page.dart';
 import 'package:tesla_custom_wraps/services/ai_service.dart';
+import 'package:tesla_custom_wraps/services/layer_store.dart';
 import 'package:tesla_custom_wraps/services/prompt_builder.dart';
 import 'package:tesla_custom_wraps/services/vehicle_service.dart';
 import 'package:tesla_custom_wraps/state/app_scope.dart';
@@ -209,6 +214,134 @@ void main() {
     expect(find.text('ADD TEXT'), findsOneWidget);
   });
 
+  test('preset loader conforms square Tesla examples to the template', () async {
+    final vehicle = VehicleService.getVehicles().firstWhere(
+      (v) => v.id == 'cybertruck',
+    );
+    // Tesla ships five Cybertruck examples as 1024x1024 squares while the
+    // template is 1024x768. Opening one must crop it exactly like export does,
+    // otherwise the preview and the 3D car show a different design.
+    final design = await loadPresetDesign(
+      vehicle,
+      'cybertruck/example/Ani.png',
+    );
+    final decoded = img.decodePng(design.bytes)!;
+    expect(decoded.width, vehicle.templateWidth);
+    expect(decoded.height, vehicle.templateHeight);
+  });
+
+  testWidgets('a reopened preset restores saved layers and history', (
+    tester,
+  ) async {
+    final state = AppState(aiService: AiService());
+    await state.load();
+
+    final vehicle = VehicleService.getVehicles().firstWhere(
+      (v) => v.id == 'model3',
+    );
+    final preset = await loadPresetDesign(
+      vehicle,
+      '${vehicle.folder}/example/Cosmic_Burst.png',
+    );
+    state.setLayers(preset.id, [
+      WrapLayer.text(id: 'saved_text', text: 'PERSIST QA'),
+    ]);
+
+    await tester.pumpWidget(
+      AppScope(
+        state: state,
+        child: MaterialApp(
+          home: StudioPage(vehicle: vehicle, initialDesign: preset),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      state.history.any((design) => design.id == preset.id),
+      isTrue,
+      reason: 'The active preset should appear in the history strip',
+    );
+    expect(state.layersFor(preset.id), hasLength(1));
+
+    await tester.tap(find.byTooltip('Layers'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('PERSIST QA'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('layers saved before a slow load still reach the studio', (
+    tester,
+  ) async {
+    final vehicle = VehicleService.getVehicles().firstWhere(
+      (v) => v.id == 'model3',
+    );
+    final preset = await loadPresetDesign(
+      vehicle,
+      '${vehicle.folder}/example/Cosmic_Burst.png',
+    );
+    SharedPreferences.setMockInitialValues({
+      'design.layers': jsonEncode({
+        preset.id: [
+          WrapLayer.text(id: 'slow_text', text: 'SLOW LOAD QA').toJson(),
+        ],
+      }),
+    });
+
+    final store = _DelayedLayerStore();
+    final state = AppState(aiService: AiService(), layerStore: store);
+    final loading = state.load();
+
+    await tester.pumpWidget(
+      AppScope(
+        state: state,
+        child: MaterialApp(
+          home: StudioPage(vehicle: vehicle, initialDesign: preset),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    store.gate.complete();
+    await loading;
+    await tester.pumpAndSettle();
+
+    expect(state.layersFor(preset.id), hasLength(1));
+    await tester.tap(find.byTooltip('Layers'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('SLOW LOAD QA'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('zoom controls change the preview scale', (tester) async {
+    final state = AppState(aiService: AiService());
+    await state.load();
+    await _pumpStudio(tester, state);
+
+    List<double> scales() => tester
+        .widgetList<Transform>(find.byType(Transform))
+        .map((widget) => widget.transform.storage[0])
+        .toList();
+
+    expect(scales().any((scale) => scale == 1), isTrue);
+    await tester.tap(find.byTooltip('Zoom In'));
+    await tester.pumpAndSettle();
+    expect(scales().any((scale) => scale > 1), isTrue);
+
+    await tester.tap(find.byTooltip('Zoom to fit'));
+    await tester.pumpAndSettle();
+    expect(scales().any((scale) => scale == 1), isTrue);
+  });
+
   testWidgets('start blank creates an editable design', (tester) async {
     final state = AppState(aiService: AiService());
     await state.load();
@@ -334,4 +467,15 @@ void main() {
     expect(prompt, isNotEmpty);
     expect(prompt, contains('Cybertruck'));
   });
+}
+
+/// Holds the stored layers until the test releases [gate].
+class _DelayedLayerStore extends LayerStore {
+  final Completer<void> gate = Completer<void>();
+
+  @override
+  Future<Map<String, List<WrapLayer>>> load() async {
+    await gate.future;
+    return super.load();
+  }
 }

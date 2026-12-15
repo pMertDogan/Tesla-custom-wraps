@@ -29,7 +29,7 @@ curl -sk https://wraps.763p.me/healthz
 ## Model pipeline
 
 Official Tesla-app GLBs live in `assets/models/` (see `assets/models/README.md`).
-Compressed viewer copies in `web/models/` are rebuilt with
+Compressed viewer copies in `web/models/v2/` are rebuilt with
 `tool/compress_models.sh`. Refreshing from a new app bundle needs the
 extractor + Meshopt decompression first — see that script's header.
 

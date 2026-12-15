@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
 import '../core/theme.dart';
@@ -111,6 +111,7 @@ class _StudioPageState extends State<StudioPage> {
   PreviewMode _mode = PreviewMode.design;
   double _overlayOpacity = 1;
   double _zoom = 1;
+  bool _didRestoreInitialDesign = false;
 
   /// Ideas offered under the prompt box.
   late List<WrapIdea> _suggestions = _ideas.ideas();
@@ -125,6 +126,38 @@ class _StudioPageState extends State<StudioPage> {
       _promptController.text = initial.prompt;
     }
     _loadTemplate();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+
+    final initial = widget.initialDesign;
+    if (initial == null) return;
+    final state = AppScope.read(context);
+
+    // AppState.load() is asynchronous and may finish after the first frame.
+    // Restore the saved stack whenever it becomes available, not only on the
+    // first dependency pass; otherwise a fast gallery tap loses the layers
+    // that are already in local storage.
+    if (_layers.isEmpty) {
+      final stored = state.layersFor(initial.id);
+      if (stored.isNotEmpty) _layers = List.of(stored);
+    }
+
+    if (_didRestoreInitialDesign) return;
+    _didRestoreInitialDesign = true;
+
+    // Notifying AppScope synchronously here would mark it dirty during its
+    // child's first build. Register the gallery pick after that frame instead.
+    if (!state.history.any((design) => design.id == initial.id)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (!state.history.any((design) => design.id == initial.id)) {
+          state.addDesign(initial);
+        }
+      });
+    }
   }
 
   @override
@@ -574,8 +607,14 @@ class _StudioPageState extends State<StudioPage> {
     final compact = MediaQuery.sizeOf(context).width < 700;
 
     // A design made in another studio tab, or restored from the session, has
-    // to bring its layer stack with it.
+    // to bring its layer stack with it. AppState.load() can finish after the
+    // first frame, so also pick up a stored stack when the notifier rebuilds
+    // the studio; an intentionally empty stack stays empty.
     final design = _design;
+    if (design != null && _layers.isEmpty) {
+      final stored = state.layersFor(design.id);
+      if (stored.isNotEmpty) _layers = List.of(stored);
+    }
     if (design != null && design.id != _layersDesignId) {
       _layersDesignId = design.id;
       _layers = List.of(state.layersFor(design.id));
@@ -1700,6 +1739,8 @@ class _StudioPageState extends State<StudioPage> {
               label: semanticLabel ?? label,
               child: Slider(
                 value: value.clamp(min, max),
+                min: min,
+                max: max,
                 onChanged: onChanged,
                 divisions: divisions,
                 label: format(value),
@@ -1749,12 +1790,13 @@ class _VehicleSceneViewState extends State<_VehicleSceneView> {
     }
 
     // The texture is the design with its layers baked in, so the 3D preview
-    // shows exactly what the export will contain.
-    final composed = WrapCompositor.composite(
+    // shows exactly what the export will contain. It has to keep the vehicle's
+    // template aspect ratio: a square texture stretches every non-square UV
+    // atlas (the Cybertruck is 1024x768) and misplaces the artwork on the car.
+    final composed = composeVehicleTexture(
+      vehicle: widget.vehicle,
       base: base,
       layers: widget.layers,
-      width: 1024,
-      height: 1024,
     );
     return loadVehicleScene(widget.vehicle, design: composed ?? base);
   }
@@ -1786,7 +1828,11 @@ class _VehicleSceneViewState extends State<_VehicleSceneView> {
 
         final bytes = snapshot.data;
         if (bytes == null) {
-          return VehicleViewer(vehicle: widget.vehicle, modelBytes: null);
+          return VehicleViewer(
+            vehicle: widget.vehicle,
+            modelBytes: null,
+            loadFailed: true,
+          );
         }
         return VehicleViewer(vehicle: widget.vehicle, modelBytes: bytes);
       },

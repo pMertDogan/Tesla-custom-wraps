@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/tesla_model.dart';
+import '../models/wrap_layer.dart';
 import 'glb_texture_patch.dart';
+import 'wrap_compositor.dart';
 import 'wrap_texture.dart';
 import 'model_viewer_stub.dart'
     if (dart.library.js_interop) 'model_viewer_web.dart';
@@ -29,6 +31,24 @@ String? vehicleModelUrl(TeslaModel model) {
 /// showing an empty box.
 bool get has3dViewer => viewerPlatformSupportsModel;
 
+/// Bakes [layers] into [base] at the vehicle's template resolution.
+///
+/// The 3D texture and the exported PNG have to share the template's aspect
+/// ratio. Resizing to a fixed square stretches non-square UV atlases and puts
+/// the artwork on the wrong panels.
+Uint8List? composeVehicleTexture({
+  required TeslaModel vehicle,
+  required Uint8List base,
+  required List<WrapLayer> layers,
+}) {
+  return WrapCompositor.composite(
+    base: base,
+    layers: layers,
+    width: vehicle.templateWidth,
+    height: vehicle.templateHeight,
+  );
+}
+
 /// Loads and prepares the 3D scene of [vehicle].
 ///
 /// Returns the patched model bytes: the vehicle GLB with [design] applied to
@@ -45,8 +65,9 @@ Future<Uint8List?> loadVehicleScene(
   final url = vehicleModelUrl(vehicle);
   if (url == null) return null;
 
+  final httpClient = client ?? http.Client();
   try {
-    final response = await (client ?? http.Client()).get(Uri.parse(url));
+    final response = await httpClient.get(Uri.parse(url));
     if (response.statusCode != 200 || response.bodyBytes.isEmpty) return null;
 
     if (design == null) return response.bodyBytes;
@@ -60,7 +81,27 @@ Future<Uint8List?> loadVehicleScene(
   } on Object catch (error) {
     debugPrint('3D vehicle could not be prepared: $error');
     return null;
+  } finally {
+    // Only close a client this function created; a caller-owned client may be
+    // reused for several vehicles.
+    if (client == null) httpClient.close();
   }
+}
+
+/// Explains what the 3D panel is showing when there are no model bytes yet.
+String vehicleViewerMessage({
+  required TeslaModel vehicle,
+  required bool loadFailed,
+}) {
+  if (loadFailed) {
+    return 'The 3D model could not be loaded. Check your connection and '
+        'try again.';
+  }
+  if (vehicleModelUrl(vehicle) == null) {
+    return 'Tesla publishes no 3D model for the ${vehicle.name}. The '
+        'reference render is shown instead.';
+  }
+  return 'Loading the 3D model...';
 }
 
 /// Renders a vehicle in 3D, or explains why this build cannot.
@@ -71,6 +112,10 @@ class VehicleViewer extends StatelessWidget {
   /// Patched GLB bytes, or `null` while loading or when unavailable.
   final Uint8List? modelBytes;
 
+  /// Whether loading finished without a model, so the fallback can explain a
+  /// failure instead of claiming the model is still on its way.
+  final bool loadFailed;
+
   /// Height the viewer takes.
   final double? height;
 
@@ -79,6 +124,7 @@ class VehicleViewer extends StatelessWidget {
     super.key,
     required this.vehicle,
     required this.modelBytes,
+    this.loadFailed = false,
     this.height,
   });
 
@@ -100,10 +146,7 @@ class VehicleViewer extends StatelessWidget {
       return _ViewerFallback(
         vehicle: vehicle,
         height: height,
-        message: vehicleModelUrl(vehicle) == null
-            ? 'Tesla publishes no 3D model for the ${vehicle.name}. The '
-                  'reference render is shown instead.'
-            : 'Loading the 3D model...',
+        message: vehicleViewerMessage(vehicle: vehicle, loadFailed: loadFailed),
       );
     }
 

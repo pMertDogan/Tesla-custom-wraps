@@ -30,7 +30,7 @@ templates.
 
 ## Requirements
 
-- Flutter 3.47 or newer (Dart 3.11+)
+- Flutter 3.50 or newer (Dart 3.13+)
 - An API key for one of the supported providers — or none at all, if you use
   **Pollinations**
 
@@ -100,7 +100,7 @@ studio has two tabs, not four: the UV template and the reference render used to
 have their own, but the template is an implementation detail of the export and
 the render adds nothing next to the car.
 
-- The models live in `web/models/` and are 18.5 MB together, down from 71 MB:
+- The models live in `web/models/v2/` and are 18.5 MB together, down from 71 MB:
   Draco geometry, WebP textures, a 0.5 simplify ratio and quantised attributes.
   `tool/compress_models.sh` rebuilds them from `assets/models/`.
 - The preview runs in the browser build only. It uses the
@@ -518,7 +518,7 @@ That is about 80 MB of assets on top of the engine, and only the images a
 screen actually shows are downloaded: the example gallery loads its tiles on
 demand.
 The 71 MB of original GLB models in `assets/models/` stay out of the bundle;
-the compressed copies in `web/models/` are served as static files and fetched
+the compressed copies in `web/models/v2/` are served as static files and fetched
 only when the 3D tab opens.
 
 ## Project structure
@@ -576,7 +576,7 @@ and preserved proportions.
 
 | Script | What it does |
 | --- | --- |
-| `tool/compress_models.sh` | bakes the wrap coordinates, then compresses `assets/models/` into `web/models/` |
+| `tool/compress_models.sh` | bakes the wrap coordinates, then compresses `assets/models/` into `web/models/v2/` |
 | `tool/bake_wrap_uvs.py` | writes `TEXCOORD_1` into the painted geometry (standard library only) |
 | `tool/render_uv_check.py` | software render of a model's paint through a texture, for checking UVs without a browser (needs NumPy) |
 

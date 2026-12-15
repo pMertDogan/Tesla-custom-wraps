@@ -113,12 +113,12 @@ jobs:
           # Flutter bundle.
           test -f build/web/vendor/model-viewer.min.js
           test -f build/web/vendor/draco/draco_decoder.wasm
-          test -f build/web/models/tesla-model-3-2024-plus.glb
-          test -f build/web/models/tesla-model-s-2021-plus.glb
-          test -f build/web/models/tesla-model-x-2021-plus.glb
+          test -f build/web/models/v2/tesla-model-3-2024-plus.glb
+          test -f build/web/models/v2/tesla-model-s-2021-plus.glb
+          test -f build/web/models/v2/tesla-model-x-2021-plus.glb
           test -f build/web/vendor/draco/meshopt_decoder.module.js
           # The 71 MB of original GLB models stay out of the asset bundle;
-          # only the compressed copies in web/models/ are deployed.
+          # only the compressed copies in web/models/v2/ are deployed.
           if [ -e build/web/assets/assets/models ]; then
             echo "The uncompressed 3D models ended up in the asset bundle" >&2
             exit 1
