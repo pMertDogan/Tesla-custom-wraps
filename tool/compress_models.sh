@@ -44,3 +44,56 @@ for source in build/models/*.glb; do
     --palette false \
     --prune-attributes false
 done
+
+# --- Fix Tesla "defrost" shader planes -------------------------------------
+# The app models carry Defrost_Front/Defrost_Rear nodes whose material is a
+# Godot shader with a red baseColorFactor [0.847, 0.076, 0.044]. In the app a
+# custom shader animates them (invisible normally); in a glTF viewer they
+# render as solid red windshields. Hide those nodes and neutralise their
+# materials so the glass shows. Idempotent: safe to re-run.
+python3 - <<'PYEOF'
+import glob, json, struct
+
+def fix(path):
+    d = open(path, 'rb').read()
+    ln = struct.unpack('<I', d[12:16])[0]
+    j = json.loads(d[20:20+ln])
+    off = 20 + ln
+    blen = struct.unpack('<I', d[off:off+4])[0]
+    btyp = struct.unpack('<I', d[off+4:off+8])[0]
+    binn = d[off+8:off+8+blen] if btyp == 0x004E4942 else b''
+    mats = j.get('materials', [])
+    bad = []
+    for i, m in enumerate(mats):
+        kind = ((m.get('extras') or {}).get('godot') or {}).get('kind')
+        bcf = (m.get('pbrMetallicRoughness') or {}).get('baseColorFactor')
+        is_def = 'defrost' in m.get('name', '').lower() or (
+            kind == 'shader' and bcf and abs(bcf[0] - 0.84687) < 0.01)
+        if is_def:
+            bad.append(i)
+            pbr = m.setdefault('pbrMetallicRoughness', {})
+            pbr['baseColorFactor'] = [0.008, 0.01, 0.012, 0.85]
+            pbr['metallicFactor'] = 0.0
+            pbr['roughnessFactor'] = 0.12
+            m['alphaMode'] = 'BLEND'
+    bad_mesh = set()
+    for mi, mesh in enumerate(j.get('meshes', [])):
+        for pr in mesh.get('primitives', []):
+            if pr.get('material') in bad:
+                bad_mesh.add(mi)
+    for n in j.get('nodes', []):
+        if n.get('mesh') in bad_mesh:
+            n.pop('mesh', None)
+    jb = json.dumps(j, separators=(',', ':')).encode()
+    jb += b' ' * ((4 - len(jb) % 4) % 4)
+    bb = binn + b'\x00' * ((4 - len(binn) % 4) % 4)
+    total = 12 + 8 + len(jb) + 8 + len(bb)
+    out = struct.pack('<III', 0x46546C67, 2, total)
+    out += struct.pack('<II', len(jb), 0x4E4F534A) + jb
+    out += struct.pack('<II', len(bb), 0x004E4942) + bb
+    open(path, 'wb').write(out)
+    print(f'fixed {path}: {len(bad)} defrost material(s)')
+
+for f in sorted(glob.glob('web/models/*.glb')):
+    fix(f)
+PYEOF
