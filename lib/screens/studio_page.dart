@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -23,7 +24,6 @@ import '../services/vehicle_viewer.dart';
 import '../services/wrap_compositor.dart';
 import '../services/wrap_ideas.dart';
 import '../services/wrap_saver.dart';
-import '../services/wrap_texture.dart';
 import '../state/app_scope.dart';
 import '../state/app_state.dart';
 import '../widgets/layer_canvas.dart';
@@ -130,11 +130,6 @@ class _StudioPageState extends State<StudioPage> {
 
   /// Points of the brush stroke currently being drawn, for the live car.
   List<double>? _liveStroke;
-
-  /// Pre-filled base artwork of the current design, cached so a live layers
-  /// update only has to composite over an opaque background.
-  String? _filledBaseDesignId;
-  Uint8List? _filledBaseCache;
 
   /// Whether the next drag on the canvas paints a brush stroke.
   bool _drawing = false;
@@ -524,10 +519,13 @@ class _StudioPageState extends State<StudioPage> {
     });
   }
 
-  /// Drops the cached filled base whenever the active design changes.
+  /// Drops pending live state whenever the active design changes.
+  ///
+  /// The viewer is keyed by design, so changing designs re-attaches the model
+  /// and `viewer.js` drops its live base canvas; the next edit prepares a new
+  /// base for the design on screen.
   void _resetLiveTextureCache() {
-    _filledBaseDesignId = null;
-    _filledBaseCache = null;
+    _liveTimer?.cancel();
     _liveStroke = null;
     _liveDirty = false;
   }
@@ -688,40 +686,15 @@ class _StudioPageState extends State<StudioPage> {
       _design != null &&
       (_mode == PreviewMode.model3d || _mode == PreviewMode.split);
 
-  /// Composes [layers] over the design at template size, as an opaque PNG the
-  /// 3D viewer can sample directly.
+  /// Schedules a live repaint of the 3D car (serialised, trailing-edge).
   ///
-  /// The first call per design pays for filling the atlas gaps once; later
-  /// calls only paint the layers on top of that cached base, which keeps a
-  /// brush stroke responsive.
-  Uint8List? _liveTextureBytes(List<WrapLayer> layers) {
-    final design = _design;
-    if (design == null) return null;
-    if (_filledBaseDesignId != design.id || _filledBaseCache == null) {
-      final base = _rawArtwork[design.id] ?? design.bytes;
-      _filledBaseCache = WrapTexture.build(base);
-      _filledBaseDesignId = design.id;
-    }
-    final base = _filledBaseCache!;
-    if (layers.isEmpty) return base;
-    return WrapCompositor.composite(
-          base: base,
-          layers: layers,
-          width: widget.vehicle.templateWidth,
-          height: widget.vehicle.templateHeight,
-        ) ??
-        base;
-  }
-
-  /// Schedules a texture push to the live 3D model (debounced).
-  void _scheduleLivePush({bool immediate = false}) {
+  /// This only ships the layer description: `viewer.js` draws on a native 2D
+  /// canvas and uploads the texture, so no PNG is encoded on the Dart side.
+  void _scheduleLivePush() {
     if (!_live3dVisible) return;
     _liveDirty = true;
-    _liveTimer?.cancel();
-    _liveTimer = Timer(
-      immediate ? Duration.zero : const Duration(milliseconds: 140),
-      _flushLivePush,
-    );
+    if (_liveBusy || (_liveTimer?.isActive ?? false)) return;
+    _liveTimer = Timer(const Duration(milliseconds: 60), _flushLivePush);
   }
 
   Future<void> _flushLivePush() async {
@@ -733,20 +706,35 @@ class _StudioPageState extends State<StudioPage> {
     _liveBusy = true;
     _liveDirty = false;
     try {
-      final layers = List<WrapLayer>.of(_layers);
-      final stroke = _liveStroke;
-      if (_drawing && stroke != null && stroke.length >= 4) {
-        layers.add(
-          WrapLayer.brush(
-            id: 'live_stroke',
-            color: _brushColor,
-            scale: _brushSize,
-          ).copyWith(points: List<double>.of(stroke)),
+      final design = _design;
+      if (design != null) {
+        if (!hasVehicleViewerBase()) {
+          final base = _rawArtwork[design.id] ?? design.bytes;
+          await setVehicleViewerBase(
+            base,
+            widget.vehicle.templateWidth,
+            widget.vehicle.templateHeight,
+          );
+        }
+        final layers = List<WrapLayer>.of(_layers);
+        final stroke = _liveStroke;
+        if (_drawing && stroke != null && stroke.length >= 4) {
+          layers.add(
+            WrapLayer.brush(
+              id: 'live_stroke',
+              color: _brushColor,
+              scale: _brushSize,
+            ).copyWith(points: List<double>.of(stroke)),
+          );
+        }
+        updateVehicleViewerLive(
+          jsonEncode(<String, Object?>{
+            'layers': [
+              for (final layer in layers)
+                if (layer.visible && !layer.isEmpty) _liveLayerPayload(layer),
+            ],
+          }),
         );
-      }
-      final bytes = _liveTextureBytes(layers);
-      if (bytes != null && mounted) {
-        await updateVehicleViewerWrap(bytes);
       }
     } on Object catch (error) {
       debugPrint('Live 3D update failed: $error');
@@ -754,19 +742,50 @@ class _StudioPageState extends State<StudioPage> {
     _liveBusy = false;
     if (_liveDirty && mounted && _live3dVisible) {
       _liveTimer?.cancel();
-      _liveTimer = Timer(const Duration(milliseconds: 140), _flushLivePush);
+      _liveTimer = Timer(const Duration(milliseconds: 40), _flushLivePush);
     }
   }
 
+  /// Compact shape of [layer] understood by `studioViewer.updateLive` in
+  /// `web/viewer.js`. Coordinates are canvas-relative like [WrapLayer].
+  Map<String, Object?> _liveLayerPayload(WrapLayer layer) {
+    final payload = <String, Object?>{
+      'id': layer.id,
+      'type': layer.type.name,
+      'visible': layer.visible,
+      'opacity': layer.opacity,
+      'x': layer.x,
+      'y': layer.y,
+      'scale': layer.scale,
+      'color': layer.color & 0xFFFFFFFF,
+    };
+    switch (layer.type) {
+      case WrapLayerType.text:
+        payload['text'] = layer.text;
+      case WrapLayerType.brush:
+        payload['points'] = layer.points;
+      case WrapLayerType.image:
+        final bytes = layer.imageBytes;
+        if (bytes != null) {
+          final jpeg = bytes.length > 2 && bytes[0] == 0xFF && bytes[1] == 0xD8;
+          payload['src'] =
+              'data:${jpeg ? 'image/jpeg' : 'image/png'};base64,'
+              '${base64Encode(bytes)}';
+        }
+    }
+    return payload;
+  }
+
   /// Streams the stroke being drawn to the 3D car while the finger moves.
+  ///
+  /// Leading throttle: at most one flush per ~32 ms, and while a base texture
+  /// is still being prepared the newest points wait for the next round.
   void _onStrokeLive(List<double> points) {
     _liveStroke = points;
     if (!_live3dVisible) return;
-    if (_liveBusy) {
-      _liveDirty = true;
-      return;
-    }
-    _scheduleLivePush(immediate: true);
+    _liveDirty = true;
+    if (_liveBusy || (_liveTimer?.isActive ?? false)) return;
+    _liveTimer = Timer(const Duration(milliseconds: 32), _flushLivePush);
   }
 
   /// The design with its layers baked in, at the template size.
@@ -2796,7 +2815,7 @@ class _StudioPageState extends State<StudioPage> {
 
     // Keyed by design only: layer edits must NOT recreate the platform view
     // (that reloads the GLB and resets the camera). They flow through the live
-    // texture channel instead (`studioViewer.applyWrap`).
+    // paint channel instead (`studioViewer.updateLive`).
     final key = 'model3d:${widget.vehicle.id}:${design?.id ?? 'stock'}';
 
     final scene = _VehicleSceneView(

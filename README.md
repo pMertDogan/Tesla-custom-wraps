@@ -150,13 +150,18 @@ adds nothing next to the 3D car.
   CDN.
 - **LIVE** is the split preview: 2D canvas and 3D car together (side by side on
   wide screens, stacked on phones). Layer edits never recreate the viewer:
-  `_liveTextureBytes` caches the filled base of the active design and
-  composites the layers on top at template size, then `studioViewer.applyWrap`
-  creates a new texture with the official `<model-viewer>` `createTexture` API
-  and binds it to the same materials that `GlbMaterialOverride` patched
-  (`__wrapMaterialNames`, read from the GLB's last texture index). Brush
-  strokes stream while the pointer moves (`onStroke` → throttled texture push),
-  so the car updates as you draw without a model reload or camera reset.
+  `_flushLivePush` sends a compact JSON layer stack (brush points, text, logo
+  data URLs) to `studioViewer.updateLive`; `web/viewer.js` decodes the design
+  once into a gap-filled base canvas (flood fill in JS), repaints the layers
+  with the native 2D canvas API and uploads the texture through the official
+  `<model-viewer>` `createTexture` + `baseColorTexture.setTexture` API on the
+  materials that `GlbMaterialOverride` patched (`__wrapMaterialNames`, read
+  from the GLB's last texture index). Brush strokes stream on a ~32 ms leading
+  throttle with burst coalescing in the viewer, and live frames are encoded as
+  JPEG (0.92; the base is opaque after the gap fill) — PNG encoding a 1024²
+  canvas per pointer move blocked the UI for about a second. Exports stay
+  lossless PNG; the car follows the finger without a model reload or camera
+  reset.
 - The preview runs in the browser build only. It uses the
   `<model-viewer>` element, which is downloaded when the 3D tab is opened
   together with its Draco decoder (`web/vendor/`), so neither the home page nor

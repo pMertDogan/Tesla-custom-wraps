@@ -22,7 +22,14 @@ bool resetViewerView() => false;
 Future<bool> saveViewerImage(String fileName) async => false;
 
 /// Live texture updates are browser-only.
-Future<int> applyViewerWrap(Uint8List bytes) async => 0;
+Future<int> setViewerLiveBase(Uint8List bytes, int width, int height) async =>
+    0;
+
+/// Live texture updates are browser-only.
+bool hasViewerLiveBase() => false;
+
+/// Live texture updates are browser-only.
+bool updateViewerLive(String payload) => false;
 
 /// Builds the 3D view.
 ///

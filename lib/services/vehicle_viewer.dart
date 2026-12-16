@@ -43,10 +43,15 @@ bool resetVehicleViewer() => resetViewerView();
 /// Saves the current 3D view as a PNG download.
 Future<bool> saveVehicleViewerImage(String name) => saveViewerImage(name);
 
-/// Pushes a freshly composed PNG texture to the live 3D model without
-/// reloading it (used while drawing or moving layers).
-Future<bool> updateVehicleViewerWrap(Uint8List png) async =>
-    await applyViewerWrap(png) > 0;
+/// Prepares the live base texture (decoded, gaps filled) in the browser.
+Future<bool> setVehicleViewerBase(Uint8List png, int width, int height) async =>
+    await setViewerLiveBase(png, width, height) > 0;
+
+/// Whether the browser already holds the live base texture.
+bool hasVehicleViewerBase() => hasViewerLiveBase();
+
+/// Repaints and uploads the live wrap texture from a JSON layer payload.
+bool updateVehicleViewerLive(String payload) => updateViewerLive(payload);
 
 /// Bakes [layers] into [base] at the vehicle's template resolution.
 ///

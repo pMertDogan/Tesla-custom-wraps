@@ -18,7 +18,284 @@
 
   var loading = null;
   var objectUrls = [];
-  var pendingWrap = null;
+
+  // Live preview state: a native 2D canvas keeps the gap-filled base texture
+  // and repaints the layer stack (brush strokes, text, logos) on every edit.
+  // Drawing in the browser and encoding with canvas.toBlob keeps a stroke under
+  // a few milliseconds; compositing PNGs in Dart on the main isolate locked the
+  // UI for ~1 s per pointer move.
+  var live = {
+    token: 0,
+    canvas: null,
+    ctx: null,
+    base: null,
+    baseReady: false,
+    width: 0,
+    height: 0,
+    images: {},
+    pending: null,
+    busy: false
+  };
+
+  function resetLive() {
+    live.token++;
+    live.canvas = null;
+    live.ctx = null;
+    live.base = null;
+    live.baseReady = false;
+    live.images = {};
+    live.pending = null;
+    live.busy = false;
+  }
+
+  /** ARGB int + opacity -> CSS rgba(). */
+  function cssColor(argb, opacity) {
+    var a = ((argb >>> 24) & 255) / 255;
+    if (opacity !== undefined && opacity !== null) a *= opacity;
+    return 'rgba(' + ((argb >>> 16) & 255) + ',' + ((argb >>> 8) & 255) + ',' + (argb & 255) + ',' + a + ')';
+  }
+
+  /** Grow panel colours into transparent gaps (same pass WrapTexture does). */
+  function fillGaps(data, w, h) {
+    var total = w * h;
+    var filled = new Uint8Array(total);
+    var queue = new Int32Array(total);
+    var head = 0;
+    var tail = 0;
+    var opaque = 0;
+    for (var i = 0; i < total; i++) {
+      if (data[i * 4 + 3] > 8) {
+        filled[i] = 1;
+        queue[tail++] = i;
+        opaque++;
+      }
+    }
+    if (!opaque) {
+      for (var k = 0; k < total; k++) data[k * 4 + 3] = 255;
+      return;
+    }
+    while (head < tail) {
+      var index = queue[head++];
+      var x = index % w;
+      var y = (index / w) | 0;
+      var di = index * 4;
+      var r = data[di], g = data[di + 1], b = data[di + 2];
+      var n, ni;
+      if (x + 1 < w) {
+        n = index + 1;
+        if (!filled[n]) { filled[n] = 1; ni = n * 4; data[ni] = r; data[ni + 1] = g; data[ni + 2] = b; data[ni + 3] = 255; queue[tail++] = n; }
+      }
+      if (x > 0) {
+        n = index - 1;
+        if (!filled[n]) { filled[n] = 1; ni = n * 4; data[ni] = r; data[ni + 1] = g; data[ni + 2] = b; data[ni + 3] = 255; queue[tail++] = n; }
+      }
+      if (y + 1 < h) {
+        n = index + w;
+        if (!filled[n]) { filled[n] = 1; ni = n * 4; data[ni] = r; data[ni + 1] = g; data[ni + 2] = b; data[ni + 3] = 255; queue[tail++] = n; }
+      }
+      if (y > 0) {
+        n = index - w;
+        if (!filled[n]) { filled[n] = 1; ni = n * 4; data[ni] = r; data[ni + 1] = g; data[ni + 2] = b; data[ni + 3] = 255; queue[tail++] = n; }
+      }
+    }
+    for (var j = 0; j < total; j++) data[j * 4 + 3] = 255;
+  }
+
+  /**
+   * Decodes the design PNG, fills its transparent gaps and keeps the result as
+   * the live base canvas. Resolves with 1 on success, 0 on failure.
+   */
+  function setLiveBase(bytes, width, height) {
+    var token = ++live.token;
+    live.baseReady = false;
+    live.base = null;
+    live.pending = null;
+    live.busy = false;
+    var blob = new Blob([bytes], { type: 'image/png' });
+    var url = URL.createObjectURL(blob);
+    return createImageBitmap(blob).then(function (bitmap) {
+      URL.revokeObjectURL(url);
+      if (token !== live.token) return 0;
+      var w = Math.max(1, width | 0 || bitmap.width);
+      var h = Math.max(1, height | 0 || bitmap.height);
+      var canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      var ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(bitmap, 0, 0, w, h);
+      if (bitmap.close) bitmap.close();
+      var imageData = ctx.getImageData(0, 0, w, h);
+      fillGaps(imageData.data, w, h);
+      ctx.putImageData(imageData, 0, 0);
+      live.base = canvas;
+      var work = document.createElement('canvas');
+      work.width = w;
+      work.height = h;
+      live.canvas = work;
+      live.ctx = work.getContext('2d');
+      live.width = w;
+      live.height = h;
+      live.baseReady = true;
+      live.images = {};
+      return 1;
+    }).catch(function () {
+      URL.revokeObjectURL(url);
+      return 0;
+    });
+  }
+
+  function hasLiveBase() {
+    return !!(live.canvas && live.baseReady);
+  }
+
+  /**
+   * Repaints the wrap texture for the layer stack in `payloadText` (JSON:
+   * {layers: [{id, type, visible, opacity, x, y, scale, color, text, src,
+   * points}]}) and swaps it onto the car. Coalesces bursts: only the newest
+   * stack is drawn once the current frame is uploaded.
+   */
+  function updateLive(payloadText) {
+    if (!live.canvas || !live.baseReady) return false;
+    try {
+      live.pending = typeof payloadText === 'string' ? JSON.parse(payloadText) : payloadText;
+    } catch (e) {
+      return false;
+    }
+    pumpLive();
+    return true;
+  }
+
+  function loadImageLayers(layers) {
+    var waits = [];
+    for (var i = 0; i < layers.length; i++) {
+      var layer = layers[i];
+      if (!layer || layer.type !== 'image' || !layer.src) continue;
+      var key = layer.id || ('image_' + i);
+      if (live.images[key]) continue;
+      waits.push(new Promise((function (key, src) {
+        return function (resolve) {
+          var img = new Image();
+          img.onload = function () {
+            live.images[key] = img;
+            resolve();
+          };
+          img.onerror = function () { resolve(); };
+          img.src = src;
+        };
+      })(key, layer.src)));
+    }
+    return Promise.all(waits);
+  }
+
+  function drawLayers(ctx, layers, w, h) {
+    for (var i = 0; i < layers.length; i++) {
+      var layer = layers[i];
+      if (!layer || layer.visible === false) continue;
+      var opacity = layer.opacity === undefined || layer.opacity === null ? 1 : layer.opacity;
+      if (layer.type === 'brush') {
+        var pts = layer.points || [];
+        if (pts.length < 4) continue;
+        ctx.save();
+        ctx.strokeStyle = cssColor(layer.color === undefined ? 0xffffffff : layer.color, opacity);
+        ctx.lineWidth = Math.max(1, (layer.scale || 0.02) * w);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(pts[0] * w, pts[1] * h);
+        for (var k = 2; k + 1 < pts.length; k += 2) {
+          ctx.lineTo(pts[k] * w, pts[k + 1] * h);
+        }
+        ctx.stroke();
+        ctx.restore();
+      } else if (layer.type === 'text') {
+        var size = Math.max(6, Math.min(900, (layer.scale || 0.14) * w));
+        ctx.save();
+        ctx.font = 'bold ' + size + 'px Arial, Helvetica, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = cssColor(layer.color === undefined ? 0xffffffff : layer.color, opacity);
+        ctx.fillText(layer.text || '', (layer.x === undefined ? 0.5 : layer.x) * w, (layer.y === undefined ? 0.5 : layer.y) * h);
+        ctx.restore();
+      } else if (layer.type === 'image') {
+        var src = live.images[layer.id];
+        if (!src) continue;
+        var tw = Math.max(1, (layer.scale || 0.3) * w);
+        var th = src.height * tw / src.width;
+        ctx.save();
+        ctx.globalAlpha = opacity;
+        ctx.drawImage(src, (layer.x === undefined ? 0.5 : layer.x) * w - tw / 2, (layer.y === undefined ? 0.5 : layer.y) * h - th / 2, tw, th);
+        ctx.restore();
+      }
+    }
+  }
+
+  function pumpLive() {
+    if (live.busy || !live.canvas || !live.baseReady) return;
+    var payload = live.pending;
+    live.pending = null;
+    if (!payload) return;
+    var el = element();
+    if (!el || !el.model || !el.loaded) {
+      live.pending = payload;
+      return;
+    }
+    var token = live.token;
+    var ctx = live.ctx;
+    var w = live.width;
+    var h = live.height;
+    var layers = payload.layers || [];
+    live.busy = true;
+    loadImageLayers(layers).then(function () {
+      if (token !== live.token) return Promise.resolve();
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(live.base, 0, 0, w, h);
+      drawLayers(ctx, layers, w, h);
+      return new Promise(function (resolve) {
+        live.canvas.toBlob(function (blob) {
+          if (!blob || token !== live.token) {
+            resolve();
+            return;
+          }
+          var url = URL.createObjectURL(blob);
+          applyTextureUrl(url).then(function () {
+            setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+            resolve();
+          });
+        }, 'image/jpeg', 0.92);
+      });
+    }).catch(function () {}).then(function () {
+      if (token !== live.token) return;
+      live.busy = false;
+      if (live.pending && live.baseReady) pumpLive();
+    });
+  }
+
+  /** Binds a texture URL to every wrap material on the loaded model. */
+  function applyTextureUrl(url) {
+    var el = element();
+    if (!el || !el.model || !el.loaded || typeof el.createTexture !== 'function') {
+      return Promise.resolve(0);
+    }
+    return el.createTexture(url).then(function (texture) {
+      var names = el.__wrapMaterialNames;
+      var materials = (el.model && el.model.materials) || [];
+      var updated = 0;
+      for (var i = 0; i < materials.length; i++) {
+        var material = materials[i];
+        if (!material) continue;
+        if (names && !names[material.name]) continue;
+        var pbr = material.pbrMetallicRoughness;
+        var base = pbr && pbr.baseColorTexture;
+        if (base && typeof base.setTexture === 'function') {
+          base.setTexture(texture);
+          updated++;
+        }
+      }
+      return updated;
+    }).catch(function () {
+      return 0;
+    });
+  }
 
   /**
    * Reads the patched GLB and returns the names of the materials that carry
@@ -136,14 +413,12 @@
     // Remember which materials got the wrap texture so live edits can swap
     // the image without reloading the model.
     el.__wrapMaterialNames = wrapMaterialNames(bytes);
-    pendingWrap = null;
+    resetLive();
     if (!el.__wrapLoadHooked) {
       el.__wrapLoadHooked = true;
       el.addEventListener('load', function () {
-        if (pendingWrap) {
-          var latest = pendingWrap;
-          pendingWrap = null;
-          applyWrap(latest);
+        if (live.pending && live.baseReady && !live.busy) {
+          pumpLive();
         }
       });
     }
@@ -207,52 +482,6 @@
   }
 
   /**
-   * Swaps the wrap texture of the loaded model in place.
-   *
-   * Used while the user draws or edits layers so the 3D preview updates
-   * live without reloading the GLB or resetting the camera. When the model
-   * is not loaded yet the bytes are queued and applied on the next `load`
-   * event.
-   *
-   * @param {Uint8Array} bytes PNG of the composed wrap texture
-   * @returns {Promise<number>} number of materials updated, -1 if queued
-   */
-  function applyWrap(bytes) {
-    var el = element();
-    if (!el) return Promise.resolve(0);
-    if (!el.model || !el.loaded) {
-      pendingWrap = bytes;
-      return Promise.resolve(-1);
-    }
-    if (typeof el.createTexture !== 'function') return Promise.resolve(0);
-
-    var url = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
-    // Official Scene Graph API: createTexture wraps the PNG into a texture the
-    // material wrapper can bind to every correlated three.js material.
-    return el.createTexture(url).then(function (texture) {
-      var names = el.__wrapMaterialNames;
-      var materials = (el.model && el.model.materials) || [];
-      var updated = 0;
-      for (var i = 0; i < materials.length; i++) {
-        var material = materials[i];
-        if (!material) continue;
-        if (names && !names[material.name]) continue;
-        var pbr = material.pbrMetallicRoughness;
-        var base = pbr && pbr.baseColorTexture;
-        if (base && typeof base.setTexture === 'function') {
-          base.setTexture(texture);
-          updated++;
-        }
-      }
-      setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
-      return updated;
-    }).catch(function () {
-      URL.revokeObjectURL(url);
-      return 0;
-    });
-  }
-
-  /**
    * Saves the current 3D view as a PNG through a browser download.
    *
    * Keeps the current camera, lighting and poster framing, so the result is
@@ -282,7 +511,9 @@
   window.studioViewer = {
     load: load,
     attach: attach,
-    applyWrap: applyWrap,
+    setLiveBase: setLiveBase,
+    hasLiveBase: hasLiveBase,
+    updateLive: updateLive,
     setAutoRotate: setAutoRotate,
     setView: setView,
     resetView: resetView,

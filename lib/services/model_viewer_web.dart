@@ -24,8 +24,18 @@ external JSBoolean _resetView();
 @JS('studioViewer.saveImage')
 external JSPromise<JSBoolean> _saveImage(JSString fileName);
 
-@JS('studioViewer.applyWrap')
-external JSPromise<JSNumber> _applyWrap(JSUint8Array bytes);
+@JS('studioViewer.setLiveBase')
+external JSPromise<JSNumber> _setLiveBase(
+  JSUint8Array bytes,
+  JSNumber width,
+  JSNumber height,
+);
+
+@JS('studioViewer.hasLiveBase')
+external JSBoolean _hasLiveBase();
+
+@JS('studioViewer.updateLive')
+external JSBoolean _updateLive(JSString payload);
 
 Future<void>? _viewerLoad;
 
@@ -46,16 +56,39 @@ bool setViewerView(String name) => _setView(name.toJS).toDart;
 /// Restores the default view and stops auto-rotation.
 bool resetViewerView() => _resetView().toDart;
 
-/// Swaps the wrap texture on the live model without reloading the GLB.
-///
-/// Returns the number of materials updated, or 0 when there is no viewer
-/// (or the model is still loading).
-Future<int> applyViewerWrap(Uint8List bytes) async {
+/// Decodes [bytes] into the live base canvas (gaps filled), ready for layer
+/// updates. Returns 1 on success, 0 when there is no viewer.
+Future<int> setViewerLiveBase(Uint8List bytes, int width, int height) async {
   try {
-    final result = await _applyWrap(bytes.toJS).toDart;
+    final result = await _setLiveBase(
+      bytes.toJS,
+      width.toJS,
+      height.toJS,
+    ).toDart;
     return result.toDartInt;
   } on Object {
     return 0;
+  }
+}
+
+/// Whether the live base canvas exists for the current viewer instance.
+bool hasViewerLiveBase() {
+  try {
+    return _hasLiveBase().toDart;
+  } on Object {
+    return false;
+  }
+}
+
+/// Paints the layer payload (JSON) onto the live canvas and swaps the texture.
+///
+/// Fire and forget: `viewer.js` coalesces bursts and keeps only the newest
+/// stack while a texture upload is in flight.
+bool updateViewerLive(String payload) {
+  try {
+    return _updateLive(payload.toJS).toDart;
+  } on Object {
+    return false;
   }
 }
 
