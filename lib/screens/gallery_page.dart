@@ -4,17 +4,21 @@ import 'package:flutter/services.dart' show rootBundle;
 import '../core/theme.dart';
 import '../models/tesla_model.dart';
 import '../models/wrap_design.dart';
+import '../services/community_service.dart';
+import '../services/design_tags.dart';
 import '../services/export_service.dart';
+import '../services/share_service.dart';
+import '../services/theme_catalog.dart';
 import '../services/vehicle_service.dart';
 import '../widgets/wrap_tile.dart';
 import 'studio_page.dart';
 
-/// Browses the ready-made wrap designs shipped with the app, grouped by
-/// vehicle.
+/// Browses the wrap library: Tesla's ready-made examples, the football / city
+/// / original theme collections and wraps shared by the community.
 ///
-/// Tapping a design opens it in the studio already loaded — preview it on
-/// the car in 3D, tweak it with layers, or export it as-is. No generation
-/// (and no API key) is needed just to use a preset.
+/// Tapping a design opens it in the studio already loaded — preview it on the
+/// car in 3D, tweak it with layers, or export it as-is. No generation (and no
+/// API key) is needed just to use a preset.
 class GalleryPage extends StatefulWidget {
   /// Creates the gallery.
   const GalleryPage({super.key});
@@ -27,13 +31,27 @@ class _GalleryPageState extends State<GalleryPage> {
   final TextEditingController _searchController = TextEditingController();
 
   String? _selectedVehicleId;
+  String? _themeFilter;
+  String? _tagFilter;
   String _query = '';
 
-  /// Asset paths whose bytes are still being loaded into the studio.
-  ///
-  /// Keyed by tile so the tapped tile can show progress instead of the whole
-  /// page blocking.
+  List<CommunityDesign> _community = const <CommunityDesign>[];
+
+  /// Asset paths / entry keys whose bytes are still being loaded into the
+  /// studio, so the tapped tile can show progress instead of blocking the
+  /// page.
   final Set<String> _loading = <String>{};
+
+  late final List<_GalleryEntry> _catalog = _buildCatalog();
+
+  bool _sharedHandled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCommunity();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openSharedLink());
+  }
 
   @override
   void dispose() {
@@ -41,37 +59,214 @@ class _GalleryPageState extends State<GalleryPage> {
     super.dispose();
   }
 
+  Future<void> _loadCommunity({bool silent = false}) async {
+    final designs = await CommunityService.list();
+    if (!mounted) return;
+    setState(() {
+      _community = designs;
+    });
+    if (!silent) {
+      // nothing else to do; the grid rebuilds with the fresh list
+    }
+  }
+
+  /// Opens `?share=<id>` links straight in the studio.
+  Future<void> _openSharedLink() async {
+    if (_sharedHandled) return;
+    final sharedId = Uri.base.queryParameters['share'];
+    if (sharedId == null || sharedId.isEmpty) return;
+    _sharedHandled = true;
+    final design = await CommunityService.fetch(sharedId);
+    if (!mounted) return;
+    if (design == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('That shared wrap could not be found.'),
+            backgroundColor: StudioColors.surfaceHigh,
+          ),
+        );
+      return;
+    }
+    final entry = _entryForCommunity(design);
+    await _openEntry(entry);
+  }
+
+  List<_GalleryEntry> _buildCatalog() {
+    final vehicles = VehicleService.getVehicles();
+    final entries = <_GalleryEntry>[];
+
+    // Themed collections, interleaved across vehicles so the first screen
+    // shows a spread of themes and models instead of 24 Cybertrucks.
+    final themes = ThemeCatalog.themes;
+    for (var index = 0; index < themes.length; index++) {
+      for (var v = 0; v < vehicles.length; v++) {
+        final theme = themes[(index + v * 3) % themes.length];
+        final vehicle = vehicles[v];
+        final path = ThemeCatalog.assetPath(vehicle, theme);
+        entries.add(
+          _GalleryEntry(
+            key: path,
+            vehicle: vehicle,
+            title: theme.name,
+            tags: theme.tags,
+            assetPath: path,
+          ),
+        );
+      }
+    }
+
+    // Tesla's own examples, interleaved the same way.
+    final largest = vehicles.fold<int>(
+      0,
+      (max, vehicle) =>
+          vehicle.exampleWraps.length > max ? vehicle.exampleWraps.length : max,
+    );
+    for (var index = 0; index < largest; index++) {
+      for (var v = 0; v < vehicles.length; v++) {
+        final list = vehicles[v].exampleWraps;
+        if (list.isEmpty || index >= list.length) continue;
+        final slot = (index + v * 5) % list.length;
+        final path = list[slot];
+        final title = _titleForPath(path);
+        entries.add(
+          _GalleryEntry(
+            key: path,
+            vehicle: vehicles[v],
+            title: title,
+            tags: DesignTags.forPreset(title),
+            assetPath: path,
+          ),
+        );
+      }
+    }
+    return entries;
+  }
+
+  _GalleryEntry _entryForCommunity(CommunityDesign design) {
+    final vehicles = VehicleService.getVehicles();
+    final vehicle = vehicles.firstWhere(
+      (v) => v.id == design.vehicleId,
+      orElse: () => vehicles.first,
+    );
+    return _GalleryEntry(
+      key: 'community_${design.id}',
+      vehicle: vehicle,
+      title: design.title,
+      tags: design.tags,
+      community: design,
+      isCommunity: true,
+      author: design.author,
+    );
+  }
+
+  bool _inTheme(_GalleryEntry entry, String theme) {
+    if (theme == DesignTags.community) return entry.isCommunity;
+    // Community wraps keep their own tags, so a published football wrap also
+    // shows up under FOOTBALL.
+    return entry.tags.contains(theme);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final compact = width < 760;
     final vehicles = VehicleService.getVehicles();
     final selected = _selectedVehicleId == null
         ? null
         : VehicleService.findById(_selectedVehicleId!);
 
-    final entries = _entriesFor(vehicles, selected);
+    final allEntries = <_GalleryEntry>[
+      for (final design in _community) _entryForCommunity(design),
+      ..._catalog,
+    ];
+    final byVehicle = selected == null
+        ? allEntries
+        : allEntries.where((entry) => entry.vehicle.id == selected.id).toList();
+
+    final themeCounts = <String, int>{
+      for (final theme in DesignTags.themes.keys)
+        theme: byVehicle.where((entry) => _inTheme(entry, theme)).length,
+    };
+    final scoped = _themeFilter == null
+        ? byVehicle
+        : byVehicle.where((entry) => _inTheme(entry, _themeFilter!)).toList();
+
+    // Tag counts for the active collection. Collection slugs themselves are
+    // not offered as second row tags (they are the first row).
+    final tagCounts = <String, int>{};
+    for (final entry in scoped) {
+      for (final tag in entry.tags) {
+        if (DesignTags.themes.containsKey(tag)) continue;
+        tagCounts[tag] = (tagCounts[tag] ?? 0) + 1;
+      }
+    }
+    final sortedTags = tagCounts.keys.toList()
+      ..sort((a, b) {
+        final diff = tagCounts[b]!.compareTo(tagCounts[a]!);
+        return diff != 0 ? diff : a.compareTo(b);
+      });
+    final tagOptions = sortedTags.take(compact ? 40 : 20).toList();
+    if (_tagFilter != null && !tagOptions.contains(_tagFilter)) {
+      tagOptions.insert(0, _tagFilter!);
+    }
+
     final query = _query.trim().toLowerCase();
-    final visible = query.isEmpty
-        ? entries
-        : entries
-              .where(
-                (entry) =>
-                    entry.label.toLowerCase().contains(query) ||
-                    entry.vehicle.name.toLowerCase().contains(query),
-              )
-              .toList();
-    final totalDesigns = vehicles.fold<int>(
-      0,
-      (sum, vehicle) => sum + vehicle.exampleWraps.length,
-    );
+    final visible = scoped.where((entry) {
+      if (_tagFilter != null && !entry.tags.contains(_tagFilter)) return false;
+      if (query.isEmpty) return true;
+      if (entry.title.toLowerCase().contains(query)) return true;
+      if (entry.vehicle.name.toLowerCase().contains(query)) return true;
+      if ((entry.author ?? '').toLowerCase().contains(query)) return true;
+      for (final tag in entry.tags) {
+        if (tag.contains(query) ||
+            DesignTags.label(tag).toLowerCase().contains(query)) {
+          return true;
+        }
+      }
+      return false;
+    }).toList();
+
+    final totalTagCount = tagCounts.length;
 
     return Scaffold(
       backgroundColor: StudioColors.background,
       appBar: AppBar(
         backgroundColor: Colors.black,
-        title: const Text(
+        title: Text(
           'READY-MADE WRAPS',
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(letterSpacing: 2),
+          style: TextStyle(
+            letterSpacing: compact ? 1.2 : 2,
+            fontSize: compact ? 17 : 20,
+          ),
+        ),
+      ),
+      floatingActionButton: SizedBox(
+        width: 64,
+        height: 64,
+        child: FloatingActionButton(
+          backgroundColor: const Color(0xFFFF6B00),
+          foregroundColor: Colors.black,
+          shape: const CircleBorder(),
+          tooltip: 'Create a wrap and publish it',
+          onPressed: () => _openCreate(selected ?? vehicles.first),
+          child: const Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.add, size: 22),
+              Text(
+                'PUBLISH',
+                style: TextStyle(
+                  fontSize: 8,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.4,
+                  height: 1.1,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
       body: Center(
@@ -80,88 +275,143 @@ class _GalleryPageState extends State<GalleryPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                child: Text(
-                  'Pick a design to open it on the car. Tweak it, put it in 3D or export it.',
-                  style: TextStyle(
-                    color: Colors.white.withAlpha(140),
-                    fontSize: 13,
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-                child: _buildSearchField(),
-              ),
-              // Desktop wraps the filters so none hides past the right edge;
-              // a phone keeps them on one swipeable row instead of spending a
-              // third of the screen on chips.
-              if (MediaQuery.sizeOf(context).width >= 760)
+              if (!compact)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-                  child: Wrap(
-                    children: [
-                      _vehicleChip('ALL', null, totalDesigns),
-                      for (final vehicle in vehicles)
-                        _vehicleChip(
-                          vehicle.name,
-                          vehicle.id,
-                          vehicle.exampleWraps.length,
-                        ),
-                    ],
-                  ),
-                )
-              else
-                SizedBox(
-                  height: 52,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    children: [
-                      _vehicleChip('ALL', null, totalDesigns),
-                      for (final vehicle in vehicles)
-                        _vehicleChip(
-                          vehicle.name,
-                          vehicle.id,
-                          vehicle.exampleWraps.length,
-                        ),
-                    ],
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                  child: Text(
+                    'Pick a design to open it on the car. Tweak it, put it in 3D or export it.',
+                    style: TextStyle(
+                      color: Colors.white.withAlpha(140),
+                      fontSize: 13,
+                    ),
                   ),
                 ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                child: Text(
-                  _summary(
-                    visible.length,
-                    selected,
-                    totalDesigns,
-                    vehicles.length,
+                padding: EdgeInsets.fromLTRB(
+                  compact ? 12 : 20,
+                  compact ? 10 : 14,
+                  compact ? 12 : 20,
+                  0,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(child: _buildSearchField(compact)),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      width: compact ? 124 : 210,
+                      child: _buildVehiclePicker(vehicles, selected),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              _chipLayout(compact, [
+                _themeChip('ALL', null, byVehicle.length),
+                for (final theme in DesignTags.themes.entries)
+                  if (themeCounts[theme.key]! > 0 ||
+                      theme.key == DesignTags.community)
+                    _themeChip(theme.value, theme.key, themeCounts[theme.key]!),
+              ]),
+              _chipLayout(compact, [
+                if (tagOptions.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      'No tags in this collection yet.',
+                      style: TextStyle(color: Colors.white38, fontSize: 12),
+                    ),
                   ),
-                  style: const TextStyle(color: Colors.white38, fontSize: 12),
+                for (final tag in tagOptions)
+                  _tagChip(tag, tagCounts[tag] ?? 0),
+              ]),
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  compact ? 12 : 20,
+                  4,
+                  compact ? 12 : 20,
+                  8,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _summary(
+                          visible.length,
+                          query,
+                          selected,
+                          vehicles.length,
+                          totalTagCount,
+                          byVehicle.length,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white38,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    if (_selectedVehicleId != null ||
+                        _themeFilter != null ||
+                        _tagFilter != null ||
+                        query.isNotEmpty)
+                      GestureDetector(
+                        onTap: _clearFilters,
+                        child: const Text(
+                          'CLEAR',
+                          style: TextStyle(
+                            color: Color(0xFFFF8A3D),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
               Expanded(
                 child: visible.isEmpty
                     ? _buildEmptyState()
                     : GridView.builder(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                        gridDelegate:
-                            const SliverGridDelegateWithMaxCrossAxisExtent(
-                              maxCrossAxisExtent: 260,
-                              mainAxisSpacing: 14,
-                              crossAxisSpacing: 14,
-                              childAspectRatio: 0.95,
-                            ),
+                        padding: EdgeInsets.fromLTRB(
+                          compact ? 12 : 20,
+                          0,
+                          compact ? 12 : 20,
+                          compact ? 112 : 96,
+                        ),
+                        gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: compact ? 210 : 260,
+                          mainAxisSpacing: compact ? 10 : 14,
+                          crossAxisSpacing: compact ? 10 : 14,
+                          childAspectRatio: compact ? 0.67 : 0.84,
+                        ),
                         itemCount: visible.length,
                         itemBuilder: (context, index) {
                           final entry = visible[index];
+                          final community = entry.community;
                           return WrapTile(
+                            key: ValueKey(entry.key),
                             assetPath: entry.assetPath,
-                            label: entry.label,
+                            imageProvider: community == null
+                                ? null
+                                : NetworkImage(community.imageUri.toString()),
+                            label: entry.title,
                             vehicleName: entry.vehicle.name,
-                            loading: _loading.contains(entry.assetPath),
-                            onTap: () => _openPreset(entry),
+                            loading: _loading.contains(entry.key),
+                            tags: entry.tags,
+                            subtitleSuffix: entry.isCommunity
+                                ? (entry.author ?? 'Guest')
+                                : null,
+                            tooltip: entry.isCommunity
+                                ? 'Open ${entry.title} by ${entry.author ?? 'Guest'} in the studio'
+                                : null,
+                            semanticLabel: entry.isCommunity
+                                ? 'Open ${entry.vehicle.name} wrap ${entry.title} by ${entry.author ?? 'Guest'} in studio'
+                                : null,
+                            onShare: community == null
+                                ? null
+                                : () => _shareCommunity(community),
+                            onTap: () => _openEntry(entry),
                           );
                         },
                       ),
@@ -173,59 +423,63 @@ class _GalleryPageState extends State<GalleryPage> {
     );
   }
 
-  /// Entries for the current vehicle filter.
-  ///
-  /// "ALL" interleaves the vehicles (one design per car, then the next
-  /// design) instead of listing 36 Cybertrucks first, so the first screen
-  /// shows the variety the gallery actually has.
-  List<_GalleryEntry> _entriesFor(
-    List<TeslaModel> vehicles,
-    TeslaModel? selected,
-  ) {
-    if (selected != null) {
-      return [
-        for (final path in selected.exampleWraps)
-          _GalleryEntry(vehicle: selected, assetPath: path),
-      ];
+  /// Puts filter chips on one swipeable row on phones, and wraps them on
+  /// wider screens so no chip hides past the right edge.
+  Widget _chipLayout(bool compact, List<Widget> chips) {
+    if (chips.isEmpty) return const SizedBox.shrink();
+    if (compact) {
+      return SizedBox(
+        height: 46,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          children: chips,
+        ),
+      );
     }
-
-    final largest = vehicles.fold<int>(
-      0,
-      (max, vehicle) =>
-          vehicle.exampleWraps.length > max ? vehicle.exampleWraps.length : max,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 2, 20, 4),
+      child: Wrap(children: chips),
     );
-    final entries = <_GalleryEntry>[];
-    // Rotate each vehicle's list by a different offset so one screen shows
-    // twelve different designs instead of the same design twelve times.
-    for (var index = 0; index < largest; index++) {
-      for (var v = 0; v < vehicles.length; v++) {
-        final list = vehicles[v].exampleWraps;
-        if (list.isEmpty || index >= list.length) continue;
-        final slot = (index + v * 5) % list.length;
-        entries.add(_GalleryEntry(vehicle: vehicles[v], assetPath: list[slot]));
-      }
-    }
-    return entries;
+  }
+
+  void _clearFilters() {
+    _searchController.clear();
+    setState(() {
+      _query = '';
+      _selectedVehicleId = null;
+      _themeFilter = null;
+      _tagFilter = null;
+    });
   }
 
   String _summary(
     int visible,
+    String query,
     TeslaModel? selected,
-    int totalDesigns,
     int vehicleCount,
+    int tagCount,
+    int total,
   ) {
-    if (_query.trim().isNotEmpty) {
-      return '$visible ${visible == 1 ? 'design' : 'designs'} match '
-          '"${_query.trim()}"';
+    if (query.isNotEmpty) {
+      return '$visible ${visible == 1 ? 'design' : 'designs'} match "$query"';
+    }
+    if (_tagFilter != null) {
+      return '$visible designs tagged ${DesignTags.label(_tagFilter!)}'
+          '${selected == null ? '' : ' · ${selected.name}'}';
+    }
+    if (_themeFilter != null) {
+      final label = DesignTags.label(_themeFilter!);
+      return '$visible $label designs'
+          '${selected == null ? '' : ' · ${selected.name}'}';
     }
     if (selected != null) {
       return '$visible designs for ${selected.name} · tap one to open it in 3D';
     }
-    return '$totalDesigns designs across $vehicleCount vehicles';
+    return '$total designs · $vehicleCount vehicles · $tagCount tags';
   }
 
-  Widget _buildSearchField() {
-    final compact = MediaQuery.sizeOf(context).width < 600;
+  Widget _buildSearchField(bool compact) {
     return SizedBox(
       height: 44,
       child: TextField(
@@ -234,8 +488,8 @@ class _GalleryPageState extends State<GalleryPage> {
         onChanged: (value) => setState(() => _query = value),
         decoration: InputDecoration(
           hintText: compact
-              ? 'Search designs or models — try "camo"'
-              : 'Search designs or models — try "camo" or "Model 3"',
+              ? 'Search teams, cities, styles'
+              : 'Search designs, teams or cities — try "camo" or "Istanbul"',
           hintStyle: const TextStyle(color: Colors.white30, fontSize: 13),
           prefixIcon: const Icon(Icons.search, color: Colors.white38, size: 20),
           suffixIcon: _query.isEmpty
@@ -258,6 +512,53 @@ class _GalleryPageState extends State<GalleryPage> {
     );
   }
 
+  Widget _buildVehiclePicker(List<TeslaModel> vehicles, TeslaModel? selected) {
+    return PopupMenuButton<String?>(
+      tooltip: 'Filter by vehicle',
+      color: StudioColors.surfaceHigh,
+      onSelected: (id) => setState(() => _selectedVehicleId = id),
+      itemBuilder: (context) => [
+        const PopupMenuItem<String?>(
+          value: null,
+          child: Text('All vehicles', style: TextStyle(fontSize: 13)),
+        ),
+        for (final vehicle in vehicles)
+          PopupMenuItem<String?>(
+            value: vehicle.id,
+            child: Text(vehicle.name, style: const TextStyle(fontSize: 13)),
+          ),
+      ],
+      child: Container(
+        height: 44,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: StudioColors.surface,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.directions_car_outlined,
+              size: 16,
+              color: Colors.white54,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                selected?.name ?? 'All vehicles',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+            ),
+            const Icon(Icons.expand_more, size: 16, color: Colors.white38),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildEmptyState() {
     return Center(
       child: Padding(
@@ -273,18 +574,12 @@ class _GalleryPageState extends State<GalleryPage> {
             ),
             const SizedBox(height: 6),
             const Text(
-              'Try another name or clear the filters.',
+              'Try another team, city or style — or clear the filters.',
               style: TextStyle(color: Colors.white38, fontSize: 12),
             ),
             const SizedBox(height: 14),
             OutlinedButton(
-              onPressed: () {
-                _searchController.clear();
-                setState(() {
-                  _query = '';
-                  _selectedVehicleId = null;
-                });
-              },
+              onPressed: _clearFilters,
               child: const Text('CLEAR FILTERS'),
             ),
           ],
@@ -293,14 +588,18 @@ class _GalleryPageState extends State<GalleryPage> {
     );
   }
 
-  Widget _vehicleChip(String label, String? id, int count) {
-    final selected = _selectedVehicleId == id;
+  Widget _themeChip(String label, String? id, int count) {
+    final selected = _themeFilter == id;
+    final title = '$label · $count';
     return Padding(
       padding: const EdgeInsets.only(right: 6, bottom: 6),
       child: ChoiceChip(
-        label: Text('$label · $count'),
+        label: Text(title),
         selected: selected,
-        onSelected: (_) => setState(() => _selectedVehicleId = id),
+        onSelected: (_) => setState(() {
+          _themeFilter = id;
+          _tagFilter = null;
+        }),
         labelStyle: TextStyle(
           color: selected ? Colors.black : Colors.white70,
           fontSize: 12,
@@ -313,12 +612,63 @@ class _GalleryPageState extends State<GalleryPage> {
     );
   }
 
+  Widget _tagChip(String tag, int count) {
+    final selected = _tagFilter == tag;
+    return Padding(
+      padding: const EdgeInsets.only(right: 6, bottom: 6),
+      child: ChoiceChip(
+        label: Text('${DesignTags.label(tag)}  $count'),
+        selected: selected,
+        onSelected: (_) => setState(() {
+          _tagFilter = selected ? null : tag;
+        }),
+        labelStyle: TextStyle(
+          color: selected ? Colors.black : Colors.white70,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+        ),
+        backgroundColor: Colors.white.withAlpha(8),
+        selectedColor: const Color(0xFFFF9A4D),
+        showCheckmark: false,
+        visualDensity: VisualDensity.compact,
+      ),
+    );
+  }
+
   /// Loads [entry]'s bytes and opens them in the studio for its vehicle.
-  Future<void> _openPreset(_GalleryEntry entry) async {
-    if (_loading.contains(entry.assetPath)) return;
-    setState(() => _loading.add(entry.assetPath));
+  Future<void> _openEntry(_GalleryEntry entry) async {
+    if (_loading.contains(entry.key)) return;
+    setState(() => _loading.add(entry.key));
     try {
-      final design = await loadPresetDesign(entry.vehicle, entry.assetPath);
+      final WrapDesign design;
+      final community = entry.community;
+      if (community != null) {
+        final bytes = await CommunityService.imageBytes(community);
+        if (bytes == null) {
+          throw StateError('The shared wrap image could not be downloaded.');
+        }
+        design = WrapDesign(
+          id: 'community_${community.id}',
+          modelId: entry.vehicle.id,
+          prompt: community.prompt.isEmpty ? community.title : community.prompt,
+          title: community.title,
+          tags: community.tags,
+          author: community.author,
+          bytes: bytes,
+          mimeType: 'image/png',
+          providerId: 'community',
+          createdAt: community.createdAt,
+        );
+      } else {
+        final path = entry.assetPath;
+        if (path == null) throw StateError('Missing preset asset.');
+        design = await loadPresetDesign(
+          entry.vehicle,
+          path,
+          title: entry.title,
+          tags: entry.tags,
+        );
+      }
       if (!mounted) return;
 
       await Navigator.push(
@@ -328,35 +678,86 @@ class _GalleryPageState extends State<GalleryPage> {
               StudioPage(vehicle: entry.vehicle, initialDesign: design),
         ),
       );
+      // A design may have been published from the studio.
+      if (mounted) _loadCommunity(silent: true);
     } on Object catch (error) {
-      debugPrint('Preset load failed: $error');
+      debugPrint('Design load failed: $error');
       if (mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(
             SnackBar(
-              content: Text('Could not load "${entry.label}".'),
+              content: Text('Could not load "${entry.title}".'),
               backgroundColor: StudioColors.surfaceHigh,
               duration: const Duration(seconds: 3),
             ),
           );
       }
     } finally {
-      if (mounted) setState(() => _loading.remove(entry.assetPath));
+      if (mounted) setState(() => _loading.remove(entry.key));
     }
+  }
+
+  Future<void> _shareCommunity(CommunityDesign design) async {
+    final url = design.shareUri.toString();
+    final shared = await shareWrapLink(
+      title: design.title,
+      text: 'Check out this Tesla wrap: ${design.title}',
+      url: url,
+    );
+    if (!mounted) return;
+    final message = supportsNativeShare
+        ? 'Share sheet opened for "${design.title}".'
+        : shared
+        ? 'Link copied — anyone with it can open "${design.title}".'
+        : 'Share link: $url';
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: StudioColors.surfaceHigh,
+          duration: const Duration(seconds: 4),
+        ),
+      );
+  }
+
+  Future<void> _openCreate(TeslaModel vehicle) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => StudioPage(vehicle: vehicle)),
+    );
+    if (mounted) _loadCommunity(silent: true);
   }
 }
 
+String _titleForPath(String assetPath) {
+  final fileName = assetPath.split('/').last;
+  return fileName.replaceAll('.png', '').replaceAll('_', ' ');
+}
+
 class _GalleryEntry {
-  const _GalleryEntry({required this.vehicle, required this.assetPath});
+  const _GalleryEntry({
+    required this.key,
+    required this.vehicle,
+    required this.title,
+    required this.tags,
+    this.assetPath,
+    this.community,
+    this.isCommunity = false,
+    this.author,
+  });
 
+  final String key;
   final TeslaModel vehicle;
-  final String assetPath;
+  final String title;
+  final List<String> tags;
+  final String? assetPath;
+  final CommunityDesign? community;
+  final bool isCommunity;
+  final String? author;
 
-  String get fileName => assetPath.split('/').last;
-
-  /// Human readable design name, e.g. `Camo_Blue.png` -> `Camo Blue`.
-  String get label => fileName.replaceAll('.png', '').replaceAll('_', ' ');
+  String get label => title;
 }
 
 /// Loads a preset asset as a [WrapDesign] for [vehicle].
@@ -366,8 +767,10 @@ class _GalleryEntry {
 /// load bytes, hand them to the studio as the starting design.
 Future<WrapDesign> loadPresetDesign(
   TeslaModel vehicle,
-  String assetPath,
-) async {
+  String assetPath, {
+  String? title,
+  List<String> tags = const <String>[],
+}) async {
   final data = await rootBundle.load(assetPath);
   final raw = data.buffer.asUint8List();
   // Most Tesla examples match the template exactly, but five Cybertruck
@@ -383,10 +786,13 @@ Future<WrapDesign> loadPresetDesign(
       raw;
   final fileName = assetPath.split('/').last;
   final label = fileName.replaceAll('.png', '').replaceAll('_', ' ');
+  final displayTitle = title?.trim();
   return WrapDesign(
     id: 'preset_${vehicle.id}_$fileName',
     modelId: vehicle.id,
     prompt: label,
+    title: displayTitle == null || displayTitle.isEmpty ? label : displayTitle,
+    tags: tags.isEmpty ? DesignTags.forPreset(label) : tags,
     bytes: bytes,
     mimeType: 'image/png',
     providerId: 'preset',

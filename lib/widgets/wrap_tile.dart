@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../services/design_tags.dart';
+
 /// A ready-made wrap tile: the design laid out on a light "wrap sheet" with a
 /// name plate below it.
 ///
@@ -9,8 +11,13 @@ import 'package:material_ui/material_ui.dart';
 /// backdrop makes every design readable, and the name plate keeps the label
 /// sharp without covering the artwork.
 class WrapTile extends StatelessWidget {
-  /// Asset path of the atlas image.
-  final String assetPath;
+  /// Asset path of the atlas image (built-in designs). Ignored when
+  /// [imageProvider] is set.
+  final String? assetPath;
+
+  /// Image source; defaults to the asset at [assetPath]. Community wraps pass
+  /// a `NetworkImage` here.
+  final ImageProvider? imageProvider;
 
   /// Design name, for example `Camo Blue`.
   final String label;
@@ -36,10 +43,23 @@ class WrapTile extends StatelessWidget {
   /// Whether the vehicle name is printed under the design name.
   final bool showVehicle;
 
+  /// Tags printed as small pills under the name (up to two).
+  final List<String> tags;
+
+  /// When set, a share button is placed on the name plate.
+  final VoidCallback? onShare;
+
+  /// Tooltip of the share button.
+  final String? shareTooltip;
+
+  /// Optional author line for community designs.
+  final String? subtitleSuffix;
+
   /// Creates a ready-made wrap tile.
   const WrapTile({
     super.key,
-    required this.assetPath,
+    this.assetPath,
+    this.imageProvider,
     required this.label,
     required this.vehicleName,
     required this.onTap,
@@ -48,13 +68,30 @@ class WrapTile extends StatelessWidget {
     this.semanticLabel,
     this.dense = false,
     this.showVehicle = true,
-  });
+    this.tags = const <String>[],
+    this.onShare,
+    this.shareTooltip,
+    this.subtitleSuffix,
+  }) : assert(
+         assetPath != null || imageProvider != null,
+         'WrapTile needs an assetPath or an imageProvider',
+       );
 
   @override
   Widget build(BuildContext context) {
-    final plateHeight = dense ? 42.0 : 46.0;
-
-    return Semantics(
+    final narrow = MediaQuery.sizeOf(context).width < 600;
+    final visibleTags = dense
+        ? const <String>[]
+        : narrow
+        ? _narrowTags()
+        : tags.take(2).toList();
+    final plateHeight =
+        (dense ? 42.0 : 46.0) +
+        (visibleTags.isEmpty ? 0.0 : 28.0) +
+        (narrow ? 16.0 : 0.0);
+    final showArrow = onShare == null && !narrow;
+    final provider = imageProvider ?? AssetImage(assetPath ?? '');
+    final tile = Semantics(
       label: semanticLabel ?? 'Open $vehicleName wrap $label in studio',
       button: true,
       container: true,
@@ -76,11 +113,14 @@ class WrapTile extends StatelessWidget {
                 borderRadius: BorderRadius.circular(13),
                 child: Column(
                   children: [
-                    Expanded(child: _sheet()),
+                    Expanded(child: _sheet(provider)),
                     Container(
                       height: plateHeight,
-                      padding: EdgeInsets.symmetric(
-                        horizontal: dense ? 10 : 12,
+                      padding: EdgeInsets.fromLTRB(
+                        dense ? 10 : 12,
+                        dense ? 0 : 6,
+                        onShare != null ? 44 : (narrow ? 8 : 10),
+                        dense ? 0 : 6,
                       ),
                       color: const Color(0xFF111111),
                       child: Row(
@@ -92,11 +132,13 @@ class WrapTile extends StatelessWidget {
                               children: [
                                 Text(
                                   label,
-                                  maxLines: dense ? 2 : 1,
+                                  maxLines: dense || narrow ? 2 : 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     color: Colors.white,
-                                    fontSize: dense ? 11.5 : 13,
+                                    fontSize: dense
+                                        ? 11.5
+                                        : (narrow ? 12.5 : 13),
                                     fontWeight: FontWeight.w700,
                                     height: 1.15,
                                   ),
@@ -104,7 +146,9 @@ class WrapTile extends StatelessWidget {
                                 if (showVehicle) ...[
                                   const SizedBox(height: 2),
                                   Text(
-                                    vehicleName,
+                                    subtitleSuffix == null || narrow
+                                        ? vehicleName
+                                        : '$vehicleName · $subtitleSuffix',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
@@ -112,6 +156,25 @@ class WrapTile extends StatelessWidget {
                                       fontSize: dense ? 10 : 11,
                                       height: 1.15,
                                     ),
+                                  ),
+                                ],
+                                if (visibleTags.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Row(
+                                    children: [
+                                      for (final tag in visibleTags)
+                                        Flexible(
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(
+                                              right: 4,
+                                            ),
+                                            child: _TagPill(
+                                              text: DesignTags.label(tag)
+                                                  .toUpperCase(),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                 ],
                               ],
@@ -124,7 +187,7 @@ class WrapTile extends StatelessWidget {
                               height: 16,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          else
+                          else if (showArrow)
                             const Icon(
                               Icons.arrow_forward_rounded,
                               color: Colors.white38,
@@ -141,10 +204,56 @@ class WrapTile extends StatelessWidget {
         ),
       ),
     );
+
+    if (onShare == null) return tile;
+
+    // The share button sits outside the tile's Semantics node so screen
+    // readers (and tooltip finders) can reach it as its own action.
+    return Stack(
+      children: [
+        Positioned.fill(child: tile),
+        Positioned(
+          right: 2,
+          bottom: (plateHeight - 40) / 2,
+          child: Semantics(
+            label: 'Share $vehicleName wrap $label',
+            button: true,
+            container: true,
+            excludeSemantics: true,
+            child: Tooltip(
+              message: shareTooltip ?? 'Share this wrap',
+              child: IconButton(
+                onPressed: onShare,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 40,
+                  height: 40,
+                ),
+                icon: const Icon(
+                  Icons.ios_share_rounded,
+                  color: Colors.white70,
+                  size: 18,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// On a narrow card one tag is plenty; prefer the specific one
+  /// (`Galatasaray`) over the collection (`Football`).
+  List<String> _narrowTags() {
+    final specific = tags
+        .where((tag) => !DesignTags.themes.containsKey(tag))
+        .toList();
+    if (specific.isNotEmpty) return specific.take(1).toList();
+    return tags.take(1).toList();
   }
 
   /// The light proof-sheet backdrop with the atlas laid on it.
-  Widget _sheet() {
+  Widget _sheet(ImageProvider provider) {
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -162,11 +271,15 @@ class WrapTile extends StatelessWidget {
         Positioned.fill(child: CustomPaint(painter: _ProofGridPainter())),
         Padding(
           padding: EdgeInsets.all(dense ? 10 : 14),
-          child: Image.asset(
-            assetPath,
+          child: Image(
+            image: ResizeImage(
+              provider,
+              width: dense ? 320 : 520,
+              allowUpscaling: false,
+            ),
             fit: BoxFit.contain,
             filterQuality: FilterQuality.medium,
-            cacheWidth: 520,
+            gaplessPlayback: true,
             frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
               if (wasSynchronouslyLoaded) return child;
               return AnimatedOpacity(
@@ -179,6 +292,36 @@ class WrapTile extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _TagPill extends StatelessWidget {
+  const _TagPill({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: Colors.white.withAlpha(12),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: Colors.white.withAlpha(22)),
+      ),
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+          color: Colors.white60,
+          fontSize: 8.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.5,
+          height: 1.1,
+        ),
+      ),
     );
   }
 }

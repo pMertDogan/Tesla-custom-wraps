@@ -21,6 +21,9 @@ bool resetViewerView() => false;
 /// Preview image export is browser-only.
 Future<bool> saveViewerImage(String fileName) async => false;
 
+/// Live texture updates are browser-only.
+Future<int> applyViewerWrap(Uint8List bytes) async => 0;
+
 /// Builds the 3D view.
 ///
 /// This is the non-browser implementation and is never called: [VehicleViewer]

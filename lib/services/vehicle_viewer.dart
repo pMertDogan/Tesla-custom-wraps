@@ -41,8 +41,12 @@ bool setVehicleViewerPreset(String name) => setViewerView(name);
 bool resetVehicleViewer() => resetViewerView();
 
 /// Saves the current 3D view as a PNG download.
-Future<bool> saveVehicleViewerImage(String name) =>
-    saveViewerImage(name);
+Future<bool> saveVehicleViewerImage(String name) => saveViewerImage(name);
+
+/// Pushes a freshly composed PNG texture to the live 3D model without
+/// reloading it (used while drawing or moving layers).
+Future<bool> updateVehicleViewerWrap(Uint8List png) async =>
+    await applyViewerWrap(png) > 0;
 
 /// Bakes [layers] into [base] at the vehicle's template resolution.
 ///

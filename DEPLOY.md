@@ -45,6 +45,40 @@ It also versions the entry points (`flutter_bootstrap.js?v=<hash>` in
 and browsers cache `.js` for four hours under the same URL; with these query
 strings a deploy is live on the next page load.
 
+## Community gallery service
+
+The gallery page calls `/api/...` on the same origin. nginx proxies it to
+`tesla-galleryd` on loopback; the static bundle keeps working without the
+service (the COMMUNITY section just stays empty).
+
+```bash
+# build + install the Go binary (stdlib only, about 6 MB)
+cd /root/repos/Tesla-custom-wraps/server/galleryd
+go build -trimpath -ldflags="-s -w" -o /usr/local/bin/tesla-galleryd .
+mkdir -p /var/lib/tesla-wraps/gallery/designs /var/lib/tesla-wraps/gallery/images
+chown -R www-data:www-data /var/lib/tesla-wraps
+
+# systemd unit: listen on 127.0.0.1:8791, store designs under /var/lib/tesla-wraps/gallery
+# (see /etc/systemd/system/tesla-galleryd.service on this host)
+systemctl daemon-reload && systemctl enable --now tesla-galleryd
+
+# nginx vhost (443 server block)
+#   location /api/ {
+#       proxy_pass http://127.0.0.1:8791;
+#       proxy_set_header Host $host;
+#       proxy_set_header X-Real-IP $remote_addr;
+#       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+#       client_max_body_size 6m;
+#   }
+nginx -t && systemctl reload nginx
+curl -sk https://wraps.763p.me/api/health   # -> ok
+```
+
+API: `GET /api/designs`, `GET /api/designs/{id}`, `GET /api/designs/{id}.png`,
+`POST /api/designs` (`{title, author, vehicleId, tags, prompt, width, height,
+image}` with base64 PNG). Uploads are size checked, PNG-checked and rate
+limited to 10/hour/IP. Stored PNGs are served `immutable` for a year.
+
 ## Model pipeline
 
 Official Tesla-app GLBs live in `assets/models/` (see `assets/models/README.md`).

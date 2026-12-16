@@ -24,6 +24,9 @@ external JSBoolean _resetView();
 @JS('studioViewer.saveImage')
 external JSPromise<JSBoolean> _saveImage(JSString fileName);
 
+@JS('studioViewer.applyWrap')
+external JSPromise<JSNumber> _applyWrap(JSUint8Array bytes);
+
 Future<void>? _viewerLoad;
 
 /// Downloads the viewer bundle if it is not there yet.
@@ -42,6 +45,19 @@ bool setViewerView(String name) => _setView(name.toJS).toDart;
 
 /// Restores the default view and stops auto-rotation.
 bool resetViewerView() => _resetView().toDart;
+
+/// Swaps the wrap texture on the live model without reloading the GLB.
+///
+/// Returns the number of materials updated, or 0 when there is no viewer
+/// (or the model is still loading).
+Future<int> applyViewerWrap(Uint8List bytes) async {
+  try {
+    final result = await _applyWrap(bytes.toJS).toDart;
+    return result.toDartInt;
+  } on Object {
+    return 0;
+  }
+}
 
 /// Saves the current 3D view as a PNG download.
 Future<bool> saveViewerImage(String fileName) async {

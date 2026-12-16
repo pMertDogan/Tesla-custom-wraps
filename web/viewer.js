@@ -18,6 +18,42 @@
 
   var loading = null;
   var objectUrls = [];
+  var pendingWrap = null;
+
+  /**
+   * Reads the patched GLB and returns the names of the materials that carry
+   * the added wrap texture (always the last texture in the JSON chunk).
+   *
+   * The live preview uses this to swap only the wrap material's texture
+   * image; glass, lights and interior keep their own maps.
+   */
+  function wrapMaterialNames(bytes) {
+    try {
+      var dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      if (dv.getUint32(0, true) !== 0x46546C67) return null;
+      var chunkLen = dv.getUint32(12, true);
+      var jsonBytes = new Uint8Array(bytes.buffer, bytes.byteOffset + 20, chunkLen);
+      var json = JSON.parse(new TextDecoder().decode(jsonBytes));
+      var textures = json.textures || [];
+      if (!textures.length) return null;
+      var wrapTexture = textures.length - 1;
+      var names = {};
+      var count = 0;
+      var materials = json.materials || [];
+      for (var i = 0; i < materials.length; i++) {
+        var material = materials[i];
+        var pbr = material.pbrMetallicRoughness || {};
+        var base = pbr.baseColorTexture;
+        if (base && base.index === wrapTexture && material.name) {
+          names[material.name] = true;
+          count++;
+        }
+      }
+      return count > 0 ? names : null;
+    } catch (e) {
+      return null;
+    }
+  }
 
   /*
    * model-viewer reads `window.ModelViewerElement` when its script evaluates,
@@ -97,6 +133,21 @@
     var blob = new Blob([bytes], { type: 'model/gltf-binary' });
     var url = URL.createObjectURL(blob);
 
+    // Remember which materials got the wrap texture so live edits can swap
+    // the image without reloading the model.
+    el.__wrapMaterialNames = wrapMaterialNames(bytes);
+    pendingWrap = null;
+    if (!el.__wrapLoadHooked) {
+      el.__wrapLoadHooked = true;
+      el.addEventListener('load', function () {
+        if (pendingWrap) {
+          var latest = pendingWrap;
+          pendingWrap = null;
+          applyWrap(latest);
+        }
+      });
+    }
+
     el.setAttribute('camera-controls', '');
     el.setAttribute('disable-pan', '');
     el.setAttribute('touch-action', 'pan-y');
@@ -156,6 +207,52 @@
   }
 
   /**
+   * Swaps the wrap texture of the loaded model in place.
+   *
+   * Used while the user draws or edits layers so the 3D preview updates
+   * live without reloading the GLB or resetting the camera. When the model
+   * is not loaded yet the bytes are queued and applied on the next `load`
+   * event.
+   *
+   * @param {Uint8Array} bytes PNG of the composed wrap texture
+   * @returns {Promise<number>} number of materials updated, -1 if queued
+   */
+  function applyWrap(bytes) {
+    var el = element();
+    if (!el) return Promise.resolve(0);
+    if (!el.model || !el.loaded) {
+      pendingWrap = bytes;
+      return Promise.resolve(-1);
+    }
+    if (typeof el.createTexture !== 'function') return Promise.resolve(0);
+
+    var url = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+    // Official Scene Graph API: createTexture wraps the PNG into a texture the
+    // material wrapper can bind to every correlated three.js material.
+    return el.createTexture(url).then(function (texture) {
+      var names = el.__wrapMaterialNames;
+      var materials = (el.model && el.model.materials) || [];
+      var updated = 0;
+      for (var i = 0; i < materials.length; i++) {
+        var material = materials[i];
+        if (!material) continue;
+        if (names && !names[material.name]) continue;
+        var pbr = material.pbrMetallicRoughness;
+        var base = pbr && pbr.baseColorTexture;
+        if (base && typeof base.setTexture === 'function') {
+          base.setTexture(texture);
+          updated++;
+        }
+      }
+      setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+      return updated;
+    }).catch(function () {
+      URL.revokeObjectURL(url);
+      return 0;
+    });
+  }
+
+  /**
    * Saves the current 3D view as a PNG through a browser download.
    *
    * Keeps the current camera, lighting and poster framing, so the result is
@@ -185,6 +282,7 @@
   window.studioViewer = {
     load: load,
     attach: attach,
+    applyWrap: applyWrap,
     setAutoRotate: setAutoRotate,
     setView: setView,
     resetView: resetView,

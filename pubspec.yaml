@@ -43,25 +43,37 @@ flutter:
     - images/
     - cybertruck/
     - cybertruck/example/
+    - cybertruck/theme/
     - model3/
     - model3/example/
+    - model3/theme/
     - model3-2024-base/
     - model3-2024-base/example/
+    - model3-2024-base/theme/
     - model3-2024-performance/
     - model3-2024-performance/example/
+    - model3-2024-performance/theme/
     - models-2021/
     - models-2021/example/
+    - models-2021/theme/
     - models-2025-plaid/
     - models-2025-plaid/example/
+    - models-2025-plaid/theme/
     - modelx-2021/
     - modelx-2021/example/
+    - modelx-2021/theme/
     - modely/
     - modely/example/
+    - modely/theme/
     - modely-2025-base/
     - modely-2025-base/example/
+    - modely-2025-base/theme/
     - modely-2025-performance/
     - modely-2025-performance/example/
+    - modely-2025-performance/theme/
     - modely-2025-premium/
     - modely-2025-premium/example/
+    - modely-2025-premium/theme/
     - modely-l/
     - modely-l/example/
+    - modely-l/theme/

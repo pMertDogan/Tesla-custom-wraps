@@ -3,6 +3,7 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:material_ui/material_ui.dart';
 
 import 'core/theme.dart';
+import 'screens/gallery_page.dart';
 import 'screens/home_page.dart';
 import 'services/ai_service.dart';
 import 'state/app_scope.dart';
@@ -57,7 +58,11 @@ class _TeslaWrapStudioAppState extends State<TeslaWrapStudioApp> {
         title: 'Tesla Wrap Studio',
         debugShowCheckedModeBanner: false,
         theme: buildStudioTheme(),
-        home: const HomePage(),
+        // `?share=<id>` links land straight on the gallery, which fetches the
+        // shared wrap and opens it in the studio.
+        home: Uri.base.queryParameters['share'] != null
+            ? const GalleryPage()
+            : const HomePage(),
       ),
     );
   }

@@ -10,16 +10,20 @@ import '../models/tesla_model.dart';
 import '../models/wrap_design.dart';
 import '../models/wrap_layer.dart';
 import '../services/ai_service.dart';
+import '../services/community_service.dart';
+import '../services/design_tags.dart';
 import '../services/export_service.dart';
 import '../services/image_source.dart';
 import '../services/platform_support.dart' show isWebPlatform;
 import '../services/prompt_builder.dart';
+import '../services/share_service.dart';
 import '../services/template_masker.dart';
 import '../services/vehicle_service.dart';
 import '../services/vehicle_viewer.dart';
 import '../services/wrap_compositor.dart';
 import '../services/wrap_ideas.dart';
 import '../services/wrap_saver.dart';
+import '../services/wrap_texture.dart';
 import '../state/app_scope.dart';
 import '../state/app_state.dart';
 import '../widgets/layer_canvas.dart';
@@ -39,6 +43,10 @@ enum PreviewMode {
 
   /// The vehicle model with the design on its body.
   model3d,
+
+  /// The 2D canvas and the 3D car side by side (stacked on phones), with every
+  /// stroke and layer change painted onto the car live.
+  split,
 }
 
 /// The design screen: prompt in, Tesla ready wrap out.
@@ -113,6 +121,20 @@ class _StudioPageState extends State<StudioPage> {
   bool _isGenerating = false;
   bool _isExporting = false;
   bool _isMasking = false;
+  bool _isPublishing = false;
+
+  /// Debounce + serialisation for live 3D texture updates while drawing.
+  Timer? _liveTimer;
+  bool _liveBusy = false;
+  bool _liveDirty = false;
+
+  /// Points of the brush stroke currently being drawn, for the live car.
+  List<double>? _liveStroke;
+
+  /// Pre-filled base artwork of the current design, cached so a live layers
+  /// update only has to composite over an opaque background.
+  String? _filledBaseDesignId;
+  Uint8List? _filledBaseCache;
 
   /// Whether the next drag on the canvas paints a brush stroke.
   bool _drawing = false;
@@ -187,6 +209,7 @@ class _StudioPageState extends State<StudioPage> {
   @override
   void dispose() {
     _cooldownTimer?.cancel();
+    _liveTimer?.cancel();
     _promptController.dispose();
     super.dispose();
   }
@@ -488,6 +511,7 @@ class _StudioPageState extends State<StudioPage> {
       state.addDesign(design);
     }
     if (!mounted) return;
+    _resetLiveTextureCache();
     setState(() {
       _design = design;
       _layersDesignId = design.id;
@@ -498,6 +522,14 @@ class _StudioPageState extends State<StudioPage> {
       _mode = PreviewMode.design;
       _lastError = null;
     });
+  }
+
+  /// Drops the cached filled base whenever the active design changes.
+  void _resetLiveTextureCache() {
+    _filledBaseDesignId = null;
+    _filledBaseCache = null;
+    _liveStroke = null;
+    _liveDirty = false;
   }
 
   /// Crops the design to the vehicle template and clips it to the panels.
@@ -542,6 +574,7 @@ class _StudioPageState extends State<StudioPage> {
 
   /// Loads the stored stack of [design] into the editor.
   void _selectDesign(AppState state, WrapDesign design) {
+    _resetLiveTextureCache();
     setState(() {
       _design = design;
       _layersDesignId = design.id;
@@ -564,6 +597,7 @@ class _StudioPageState extends State<StudioPage> {
       _layers = next;
     });
     AppScope.read(context).setLayers(designId, next);
+    _scheduleLivePush();
   }
 
   void _undoLayers() {
@@ -574,6 +608,7 @@ class _StudioPageState extends State<StudioPage> {
       _layers = _undo.removeLast();
     });
     AppScope.read(context).setLayers(designId, _layers);
+    _scheduleLivePush();
   }
 
   void _redoLayers() {
@@ -584,6 +619,7 @@ class _StudioPageState extends State<StudioPage> {
       _layers = _redo.removeLast();
     });
     AppScope.read(context).setLayers(designId, _layers);
+    _scheduleLivePush();
   }
 
   Future<void> _addTextLayer() async {
@@ -629,6 +665,7 @@ class _StudioPageState extends State<StudioPage> {
   }
 
   void _onStrokeEnd(List<double> points) {
+    _liveStroke = null;
     if (points.length < 4) return;
     _updateLayers([
       ..._layers,
@@ -638,6 +675,98 @@ class _StudioPageState extends State<StudioPage> {
         scale: _brushSize,
       ).copyWith(points: points),
     ]);
+  }
+
+  // ---------------------------------------------------------------------
+  // Live 3D preview
+  // ---------------------------------------------------------------------
+
+  /// Whether a `<model-viewer>` is on screen that can receive live textures.
+  bool get _live3dVisible =>
+      has3dViewer &&
+      vehicleModelUrl(widget.vehicle) != null &&
+      _design != null &&
+      (_mode == PreviewMode.model3d || _mode == PreviewMode.split);
+
+  /// Composes [layers] over the design at template size, as an opaque PNG the
+  /// 3D viewer can sample directly.
+  ///
+  /// The first call per design pays for filling the atlas gaps once; later
+  /// calls only paint the layers on top of that cached base, which keeps a
+  /// brush stroke responsive.
+  Uint8List? _liveTextureBytes(List<WrapLayer> layers) {
+    final design = _design;
+    if (design == null) return null;
+    if (_filledBaseDesignId != design.id || _filledBaseCache == null) {
+      final base = _rawArtwork[design.id] ?? design.bytes;
+      _filledBaseCache = WrapTexture.build(base);
+      _filledBaseDesignId = design.id;
+    }
+    final base = _filledBaseCache!;
+    if (layers.isEmpty) return base;
+    return WrapCompositor.composite(
+          base: base,
+          layers: layers,
+          width: widget.vehicle.templateWidth,
+          height: widget.vehicle.templateHeight,
+        ) ??
+        base;
+  }
+
+  /// Schedules a texture push to the live 3D model (debounced).
+  void _scheduleLivePush({bool immediate = false}) {
+    if (!_live3dVisible) return;
+    _liveDirty = true;
+    _liveTimer?.cancel();
+    _liveTimer = Timer(
+      immediate ? Duration.zero : const Duration(milliseconds: 140),
+      _flushLivePush,
+    );
+  }
+
+  Future<void> _flushLivePush() async {
+    if (_liveBusy) return;
+    if (!_live3dVisible) {
+      _liveDirty = false;
+      return;
+    }
+    _liveBusy = true;
+    _liveDirty = false;
+    try {
+      final layers = List<WrapLayer>.of(_layers);
+      final stroke = _liveStroke;
+      if (_drawing && stroke != null && stroke.length >= 4) {
+        layers.add(
+          WrapLayer.brush(
+            id: 'live_stroke',
+            color: _brushColor,
+            scale: _brushSize,
+          ).copyWith(points: List<double>.of(stroke)),
+        );
+      }
+      final bytes = _liveTextureBytes(layers);
+      if (bytes != null && mounted) {
+        await updateVehicleViewerWrap(bytes);
+      }
+    } on Object catch (error) {
+      debugPrint('Live 3D update failed: $error');
+    }
+    _liveBusy = false;
+    if (_liveDirty && mounted && _live3dVisible) {
+      _liveTimer?.cancel();
+      _liveTimer = Timer(const Duration(milliseconds: 140), _flushLivePush);
+    }
+  }
+
+  /// Streams the stroke being drawn to the 3D car while the finger moves.
+  void _onStrokeLive(List<double> points) {
+    _liveStroke = points;
+    if (!_live3dVisible) return;
+    if (_liveBusy) {
+      _liveDirty = true;
+      return;
+    }
+    _scheduleLivePush(immediate: true);
   }
 
   /// The design with its layers baked in, at the template size.
@@ -732,6 +861,87 @@ class _StudioPageState extends State<StudioPage> {
         : _promptController.text.trim();
     if (prompt.isEmpty) return '${widget.vehicle.id}_wrap';
     return WrapExporter.sanitizeFileName(prompt);
+  }
+
+  // ---------------------------------------------------------------------
+  // Community gallery
+  // ---------------------------------------------------------------------
+
+  /// Asks for a title, author and tags, then uploads a Tesla-ready PNG.
+  Future<void> _openPublishDialog() async {
+    final design = _design;
+    if (design == null) {
+      _notify('Pick a ready-made wrap or start blank, then publish it.');
+      return;
+    }
+    final payload = await showDialog<_PublishPayload>(
+      context: context,
+      builder: (context) => _PublishDialog(
+        design: design,
+        vehicleName: widget.vehicle.name,
+        initialTags: design.tags.isEmpty
+            ? const <String>[DesignTags.custom]
+            : design.tags,
+      ),
+    );
+    if (payload == null || !mounted) return;
+    await _publishDesign(design, payload);
+  }
+
+  Future<void> _publishDesign(
+    WrapDesign design,
+    _PublishPayload payload,
+  ) async {
+    if (_isPublishing) return;
+    setState(() => _isPublishing = true);
+    try {
+      await Future<void>.delayed(Duration.zero);
+      final source =
+          _composedArtwork(design) ?? _rawArtwork[design.id] ?? design.bytes;
+      final wrap = WrapExporter.buildPng(
+        source,
+        templateWidth: widget.vehicle.templateWidth,
+        templateHeight: widget.vehicle.templateHeight,
+        fileName: _exportName(design),
+        mask: _mask,
+      );
+      final published = await CommunityService.publish(
+        title: payload.title,
+        author: payload.author,
+        vehicleId: widget.vehicle.id,
+        tags: payload.tags,
+        prompt: design.prompt,
+        image: wrap.bytes,
+        width: wrap.width,
+        height: wrap.height,
+      );
+      if (!mounted) return;
+      final link = published.shareUri.toString();
+      _showToast(
+        'Published "${published.title}" to the gallery.',
+        duration: const Duration(seconds: 8),
+        action: SnackBarAction(
+          label: 'COPY LINK',
+          textColor: const Color(0xFF8AB4FF),
+          onPressed: () => _copyShareLink(link),
+        ),
+      );
+    } on CommunityException catch (error) {
+      _notify(error.message);
+    } on Object catch (error) {
+      debugPrint('Publish failed: $error');
+      _notify('The wrap could not be published. Try again.');
+    } finally {
+      if (mounted) setState(() => _isPublishing = false);
+    }
+  }
+
+  Future<void> _copyShareLink(String link) async {
+    final copied = await copyWrapText(link);
+    if (!mounted) return;
+    _notify(
+      copied ? 'Share link copied to the clipboard.' : 'Share link: $link',
+    );
   }
 
   /// Shows the steps for loading an exported PNG in Tesla Paint Shop.
@@ -1222,7 +1432,10 @@ class _StudioPageState extends State<StudioPage> {
                         'STUDIO: ${widget.vehicle.name.toUpperCase()}',
                         overflow: TextOverflow.ellipsis,
                         style: compact
-                            ? const TextStyle(fontSize: 14, letterSpacing: 0.5)
+                            ? const TextStyle(
+                                fontSize: 12.5,
+                                letterSpacing: 0.2,
+                              )
                             : null,
                       ),
                     ),
@@ -1266,6 +1479,27 @@ class _StudioPageState extends State<StudioPage> {
             ),
           ),
           const SizedBox(width: 4),
+          Semantics(
+            label: 'Publish wrap to gallery',
+            button: true,
+            container: true,
+            excludeSemantics: true,
+            child: Tooltip(
+              message: 'Publish to gallery',
+              child: IconButton(
+                onPressed: (_isPublishing || _design == null)
+                    ? null
+                    : _openPublishDialog,
+                icon: _isPublishing
+                    ? const SizedBox(
+                        height: 18,
+                        width: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.publish_outlined),
+              ),
+            ),
+          ),
           Semantics(
             label: 'Export wrap design',
             button: true,
@@ -1950,7 +2184,9 @@ class _StudioPageState extends State<StudioPage> {
     if (!await _ensureDesign() || !mounted) return;
     setState(() {
       _drawing = !_drawing;
-      _mode = PreviewMode.design;
+      // Drawing works on the 2D canvas, which is also on screen in the live
+      // split view; only the full 3D tab has to switch back to show it.
+      if (_mode == PreviewMode.model3d) _mode = PreviewMode.design;
     });
     if (_drawing) {
       _notify('Drag on the preview to paint. Tap Draw again to stop.');
@@ -2035,23 +2271,52 @@ class _StudioPageState extends State<StudioPage> {
   }
 
   Widget _buildColorRow(int selected, ValueChanged<int> onSelected) {
+    String colorName(int color) {
+      switch (color) {
+        case 0xFFFFFFFF:
+          return 'White';
+        case 0xFF111111:
+          return 'Black';
+        case 0xFFE31937:
+          return 'Red';
+        case 0xFF3D7BFF:
+          return 'Blue';
+        case 0xFFF5C542:
+          return 'Yellow';
+        case 0xFF22C55E:
+          return 'Green';
+        default:
+          return 'Custom';
+      }
+    }
+
     return Wrap(
       spacing: 8,
       children: [
         for (final color in _layerColors)
-          GestureDetector(
-            onTap: () => onSelected(color),
-            child: Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                color: Color(color),
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: selected == color
-                      ? StudioColors.aiAccent
-                      : Colors.white24,
-                  width: selected == color ? 3 : 1,
+          Semantics(
+            label: 'Brush color ${colorName(color)}',
+            button: true,
+            selected: selected == color,
+            container: true,
+            excludeSemantics: true,
+            child: Tooltip(
+              message: 'Brush color: ${colorName(color)}',
+              child: GestureDetector(
+                onTap: () => onSelected(color),
+                child: Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: Color(color),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: selected == color
+                          ? StudioColors.aiAccent
+                          : Colors.white24,
+                      width: selected == color ? 3 : 1,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -2190,7 +2455,14 @@ class _StudioPageState extends State<StudioPage> {
           // controls would push the preview out of the screen. The image
           // matters more than the furniture around it.
           final cramped = constraints.maxHeight < 260;
-          final is3d = _mode == PreviewMode.model3d;
+          final is3d =
+              _mode == PreviewMode.model3d || _mode == PreviewMode.split;
+          // On phones the stacked split view needs every pixel for the two
+          // stages, so the 3D toolbar is left out there (camera controls come
+          // back in the full 3D tab).
+          final splitCompact =
+              _mode == PreviewMode.split &&
+              MediaQuery.sizeOf(context).width < 700;
 
           return Column(
             children: [
@@ -2198,8 +2470,11 @@ class _StudioPageState extends State<StudioPage> {
               Expanded(child: _buildPreviewBody()),
               // Full screen is for looking at the car: the history strip
               // would sit on top of the enlarged stage as a stray thumbnail.
-              if (!cramped && !_viewerExpanded) _buildHistoryStrip(state),
-              if (!cramped) is3d ? _build3dToolbar() : _buildViewportControls(),
+              // The live split view needs that height for its two stages.
+              if (!cramped && !_viewerExpanded && _mode != PreviewMode.split)
+                _buildHistoryStrip(state),
+              if (!cramped && !splitCompact)
+                is3d ? _build3dToolbar() : _buildViewportControls(),
             ],
           );
         },
@@ -2212,43 +2487,10 @@ class _StudioPageState extends State<StudioPage> {
     final ratio = widget.vehicle.templateWidth / widget.vehicle.templateHeight;
 
     final body = switch (_mode) {
-      PreviewMode.design when design != null => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: AspectRatio(
-            aspectRatio: ratio,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white12),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x66000000),
-                    blurRadius: 24,
-                    offset: Offset(0, 10),
-                  ),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(11),
-                child: Container(
-                  color: const Color(0xFF24272D),
-                  child: LayerCanvas(
-                    design: MemoryImage(design.bytes),
-                    layers: _layers,
-                    designOpacity: _overlayOpacity,
-                    drawing: _drawing,
-                    brushSize: _brushSize,
-                    brushColor: _brushColor,
-                    onStrokeEnd: _onStrokeEnd,
-                    aspectRatio: ratio,
-                    onLayerMoved: _drawing ? null : _onLayerMoved,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
+      PreviewMode.design when design != null => _build2dStage(
+        design,
+        ratio,
+        18,
       ),
       // Empty studio: the blank print sheet, faint panel layout included, so
       // the 2D tab looks like the canvas it will become instead of a second
@@ -2296,6 +2538,7 @@ class _StudioPageState extends State<StudioPage> {
         ),
       ),
       PreviewMode.model3d => _build3dPreview(design),
+      PreviewMode.split => _buildSplitBody(design, ratio),
     };
 
     return Stack(
@@ -2456,6 +2699,94 @@ class _StudioPageState extends State<StudioPage> {
     );
   }
 
+  /// The editable 2D proof sheet with its brush/text/logo layers.
+  Widget _build2dStage(WrapDesign design, double ratio, double padding) {
+    return Center(
+      child: Padding(
+        padding: EdgeInsets.all(padding),
+        child: AspectRatio(
+          aspectRatio: ratio,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.white12),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x66000000),
+                  blurRadius: 24,
+                  offset: Offset(0, 10),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(11),
+              child: Container(
+                color: const Color(0xFF24272D),
+                child: LayerCanvas(
+                  design: MemoryImage(design.bytes),
+                  layers: _layers,
+                  designOpacity: _overlayOpacity,
+                  drawing: _drawing,
+                  brushSize: _brushSize,
+                  brushColor: _brushColor,
+                  onStroke: _drawing ? _onStrokeLive : null,
+                  onStrokeEnd: _onStrokeEnd,
+                  aspectRatio: ratio,
+                  onLayerMoved: _drawing ? null : _onLayerMoved,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 2D canvas and live 3D car together: side by side on wide screens, stacked
+  /// on phones.
+  Widget _buildSplitBody(WrapDesign? design, double ratio) {
+    final dirty = design ?? _design;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final sideBySide = constraints.maxWidth >= 700;
+        final canvas = dirty == null
+            ? Container(
+                color: const Color(0xFF16181C),
+                child: const Center(
+                  child: Text(
+                    'Create a design to draw on it.',
+                    style: TextStyle(color: Colors.white38, fontSize: 12),
+                  ),
+                ),
+              )
+            : _build2dStage(dirty, ratio, sideBySide ? 12 : 8);
+        final car = _build3dPreview(design);
+        if (sideBySide) {
+          return Row(
+            children: [
+              Expanded(flex: 5, child: canvas),
+              ColoredBox(
+                color: Colors.white10,
+                child: const SizedBox(width: 1, height: double.infinity),
+              ),
+              Expanded(flex: 4, child: car),
+            ],
+          );
+        }
+        return Column(
+          children: [
+            Expanded(flex: 5, child: canvas),
+            ColoredBox(
+              color: Colors.white10,
+              child: const SizedBox(height: 1, width: double.infinity),
+            ),
+            Expanded(flex: 5, child: car),
+          ],
+        );
+      },
+    );
+  }
+
   Widget _build3dPreview(WrapDesign? design) {
     if (vehicleModelUrl(widget.vehicle) == null) {
       return Center(
@@ -2463,9 +2794,10 @@ class _StudioPageState extends State<StudioPage> {
       );
     }
 
-    final key =
-        'model3d:${design?.id ?? 'stock'}:'
-        '${identityHashCode(_layers)}:${_layers.length}';
+    // Keyed by design only: layer edits must NOT recreate the platform view
+    // (that reloads the GLB and resets the camera). They flow through the live
+    // texture channel instead (`studioViewer.applyWrap`).
+    final key = 'model3d:${widget.vehicle.id}:${design?.id ?? 'stock'}';
 
     final scene = _VehicleSceneView(
       key: ValueKey(key),
@@ -2490,15 +2822,17 @@ class _StudioPageState extends State<StudioPage> {
         ),
         scene,
         if (has3dViewer)
-          const Positioned(
+          Positioned(
             left: 0,
             right: 0,
             top: 10,
             child: IgnorePointer(
               child: Center(
                 child: Text(
-                  'DRAG TO ROTATE · SCROLL TO ZOOM',
-                  style: TextStyle(
+                  MediaQuery.sizeOf(context).width < 700
+                      ? 'DRAG TO ROTATE · PINCH TO ZOOM'
+                      : 'DRAG TO ROTATE · SCROLL TO ZOOM',
+                  style: const TextStyle(
                     color: Colors.white38,
                     fontSize: 10,
                     letterSpacing: 1.1,
@@ -2528,6 +2862,8 @@ class _StudioPageState extends State<StudioPage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               _modeChip('2D', PreviewMode.design),
+              if (hasModel && _design != null)
+                _modeChip('LIVE', PreviewMode.split),
               if (hasModel) _modeChip('3D', PreviewMode.model3d),
               if (!hasModel)
                 Padding(
@@ -2554,7 +2890,7 @@ class _StudioPageState extends State<StudioPage> {
         onSelected: (_) {
           setState(() {
             _mode = mode;
-            if (mode != PreviewMode.design) _drawing = false;
+            if (mode == PreviewMode.model3d) _drawing = false;
             // The full-screen layout has no sidebar to switch modes from;
             // picking 2D brings the designer back.
             if (mode == PreviewMode.design) _viewerExpanded = false;
@@ -3032,6 +3368,291 @@ class _VehicleSceneViewState extends State<_VehicleSceneView> {
         }
         return VehicleViewer(vehicle: widget.vehicle, modelBytes: bytes);
       },
+    );
+  }
+}
+
+/// Result of the publish dialog.
+class _PublishPayload {
+  const _PublishPayload({
+    required this.title,
+    required this.author,
+    required this.tags,
+  });
+
+  final String title;
+  final String author;
+  final List<String> tags;
+}
+
+/// Collects a title, an author handle and up to six tags before a wrap goes
+/// to the community gallery.
+class _PublishDialog extends StatefulWidget {
+  const _PublishDialog({
+    required this.design,
+    required this.vehicleName,
+    required this.initialTags,
+  });
+
+  final WrapDesign design;
+  final String vehicleName;
+  final List<String> initialTags;
+
+  @override
+  State<_PublishDialog> createState() => _PublishDialogState();
+}
+
+class _PublishDialogState extends State<_PublishDialog> {
+  late final TextEditingController _titleController;
+  final TextEditingController _authorController = TextEditingController();
+  final TextEditingController _tagController = TextEditingController();
+  late final Set<String> _tags;
+  String? _error;
+
+  static const List<String> _suggestions = [
+    'custom',
+    'football',
+    'city',
+    'racing',
+    'camo',
+    'luxury',
+    'geometric',
+    'turkish',
+    'floral',
+    'night',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    final proposed = widget.design.title?.trim();
+    final fallback = widget.design.prompt.trim();
+    final title = (proposed == null || proposed.isEmpty) ? fallback : proposed;
+    _titleController = TextEditingController(
+      text: title.length > 48 ? title.substring(0, 48) : title,
+    );
+    _tags = widget.initialTags.take(6).toSet();
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _authorController.dispose();
+    _tagController.dispose();
+    super.dispose();
+  }
+
+  void _addTag(String raw) {
+    final slug = DesignTags.slugify(raw);
+    if (slug.isEmpty) return;
+    if (_tags.contains(slug)) return;
+    if (_tags.length >= 6) {
+      setState(() => _error = 'Up to six tags.');
+      return;
+    }
+    setState(() {
+      _tags.add(slug);
+      _tagController.clear();
+      _error = null;
+    });
+  }
+
+  void _submit() {
+    final title = _titleController.text.trim();
+    if (title.length < 2) {
+      setState(() => _error = 'Give the wrap a title (2+ characters).');
+      return;
+    }
+    if (_tags.isEmpty) {
+      setState(() => _error = 'Pick at least one tag.');
+      return;
+    }
+    Navigator.of(context).pop(
+      _PublishPayload(
+        title: title,
+        author: _authorController.text.trim().isEmpty
+            ? 'Guest'
+            : _authorController.text.trim(),
+        tags: _tags.toList(),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final remaining = _suggestions.where((t) => !_tags.contains(t)).toList();
+    return AlertDialog(
+      backgroundColor: StudioColors.surfaceHigh,
+      title: const Text(
+        'PUBLISH TO GALLERY',
+        style: TextStyle(fontSize: 18, letterSpacing: 1.2),
+      ),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Your wrap is saved as a Tesla-ready PNG (clipped to the body '
+                'panels) and shown in the Community section of the gallery.',
+                style: TextStyle(color: Colors.white54, fontSize: 12),
+              ),
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  height: 110,
+                  width: double.infinity,
+                  color: const Color(0xFFEFF1F4),
+                  padding: const EdgeInsets.all(8),
+                  child: Image.memory(
+                    widget.design.bytes,
+                    fit: BoxFit.contain,
+                    gaplessPlayback: true,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'TITLE',
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1,
+                ),
+              ),
+              const SizedBox(height: 4),
+              TextField(
+                controller: _titleController,
+                maxLength: 48,
+                decoration: const InputDecoration(
+                  hintText: 'e.g. Istanbul Night Skyline',
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'AUTHOR (OPTIONAL)',
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1,
+                ),
+              ),
+              const SizedBox(height: 4),
+              TextField(
+                controller: _authorController,
+                maxLength: 24,
+                decoration: const InputDecoration(
+                  hintText: 'Guest',
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'TAGS (1–6)',
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final tag in _tags)
+                    InputChip(
+                      label: Text(DesignTags.label(tag)),
+                      onDeleted: () => setState(() => _tags.remove(tag)),
+                      deleteButtonTooltipMessage: 'Remove tag',
+                      backgroundColor: Colors.white.withAlpha(16),
+                      side: const BorderSide(color: Colors.white24),
+                      labelStyle: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                      ),
+                      deleteIconColor: Colors.white60,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _tagController,
+                      onSubmitted: _addTag,
+                      decoration: const InputDecoration(
+                        hintText: 'Add a tag (e.g. football)',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton(
+                    onPressed: () => _addTag(_tagController.text),
+                    child: const Text('ADD'),
+                  ),
+                ],
+              ),
+              if (remaining.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final tag in remaining)
+                      ActionChip(
+                        label: Text('+ ${DesignTags.label(tag)}'),
+                        onPressed: () => _addTag(tag),
+                        backgroundColor: Colors.white.withAlpha(8),
+                        side: const BorderSide(color: Colors.white12),
+                        labelStyle: const TextStyle(
+                          color: Colors.white60,
+                          fontSize: 11,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
+                ),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error!,
+                  style: const TextStyle(
+                    color: Color(0xFFFF8A80),
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('CANCEL'),
+        ),
+        ElevatedButton.icon(
+          onPressed: _submit,
+          icon: const Icon(Icons.publish_outlined, size: 16),
+          label: const Text('PUBLISH'),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFFFF6B00),
+            foregroundColor: Colors.black,
+          ),
+        ),
+      ],
     );
   }
 }

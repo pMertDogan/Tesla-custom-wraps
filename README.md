@@ -30,8 +30,23 @@ templates.
    and zoomable, with camera presets (3/4, front, side, rear), auto-rotate,
    reset, **SAVE IMAGE** for a shareable PNG and a **FULL** screen toggle that
    gives the stage the whole window. Two tabs only: the flat 2D print file and
-   the 3D car.
-7. **Export** — a PNG that satisfies every requirement of Tesla's Paint Shop,
+   the 3D car. A third **LIVE** tab appears once a design exists: the 2D canvas
+   and the 3D car side by side (stacked on phones), with every brush stroke,
+   text move, undo and layer change painted onto the car within a frame or two
+   — no reload, no camera reset.
+7. **Gallery, tags and themes** — the gallery carries 560+ wraps: Tesla's own
+   examples auto-tagged by style, 26 generated theme collections (10 football
+   clubs, 8 cities, 8 originals such as Anatolian Kilim and Ottoman Tiles) and
+   wraps published by the community. Filter by collection (FOOTBALL, CITIES,
+   CUSTOM, COMMUNITY), by tag (Galatasaray, İstanbul, Camo, Racing, …), by
+   vehicle and by free-text search.
+8. **Publish and share** — PUBLISH in the studio app bar uploads the current
+   wrap as a Tesla-ready PNG to the community gallery (`server/galleryd`, a
+   small Go service behind nginx's `/api/`). Each published wrap gets a
+   `/?share=<id>` link: the Share button on community cards opens the native
+   share sheet (or copies the link), and opening the link loads the wrap
+   straight into the studio.
+9. **Export** — a PNG that satisfies every requirement of Tesla's Paint Shop,
    layer stack included, plus a built-in guide for the Tesla app and USB
    upload steps.
 
@@ -133,6 +148,15 @@ adds nothing next to the 3D car.
   The vendored `model-viewer.min.js` has its default Draco URL rewritten to
   `vendor/draco/` so the decoder is served from this site, never from Google's
   CDN.
+- **LIVE** is the split preview: 2D canvas and 3D car together (side by side on
+  wide screens, stacked on phones). Layer edits never recreate the viewer:
+  `_liveTextureBytes` caches the filled base of the active design and
+  composites the layers on top at template size, then `studioViewer.applyWrap`
+  creates a new texture with the official `<model-viewer>` `createTexture` API
+  and binds it to the same materials that `GlbMaterialOverride` patched
+  (`__wrapMaterialNames`, read from the GLB's last texture index). Brush
+  strokes stream while the pointer moves (`onStroke` → throttled texture push),
+  so the car updates as you draw without a model reload or camera reset.
 - The preview runs in the browser build only. It uses the
   `<model-viewer>` element, which is downloaded when the 3D tab is opened
   together with its Draco decoder (`web/vendor/`), so neither the home page nor
@@ -160,6 +184,51 @@ adds nothing next to the 3D car.
   the atlas, so it shows the design in the right orientation and scale but not
   per-panel accuracy. Matching Tesla's atlas exactly needs hand-authored UVs per
   vehicle.
+
+## Theme collections, tags and the community gallery
+
+The gallery mixes three sources into one tagged catalogue:
+
+- **Tesla's examples** — every `<vehicle>/example/*.png`, auto-tagged from the
+  file name by `DesignTags.forPreset` (`Camo_Blue` → Camo, Blue; `Sakura` →
+  Nature, Floral, Pink; …).
+- **Theme collections** — 26 designs painted for every vehicle by
+  `tool/generate_theme_wraps.py` into `<vehicle>/theme/<id>.png`:
+  10 football clubs (Galatasaray, Fenerbahçe, Beşiktaş, Trabzonspor,
+  Başakşehir, Real Madrid, Barcelona, Liverpool, Bayern, Juventus), 8 cities
+  (İstanbul, Ankara, İzmir, Antalya, Bursa, Cappadocia, New York, Tokyo) and
+  8 originals (Anatolian Kilim, Ottoman Tiles, Aurora Drift, Sakura Storm,
+  Desert Mirage, Cyber Circuit, Carbon Stealth, Tulip Bloom). The script clips
+  each painting to the vehicle's template alpha, so a theme is a paint-ready
+  atlas. Titles, tags and ids mirror `lib/services/theme_catalog.dart` — keep
+  the two in sync. Re-run the script after editing the palettes:
+  `python3 tool/generate_theme_wraps.py`.
+- **Community wraps** — published from the studio and stored by the small Go
+  service in `server/galleryd/`.
+
+Filtering is two-tiered: a collection row (`ALL`, `FOOTBALL`, `CITIES`,
+`CUSTOM`, `COMMUNITY`) and a tag row with counts (`Galatasaray`, `İzmir`, Camo,
+Gradient, …). Tags are ASCII slugs with proper labels from
+`DesignTags.labels`. The search box matches titles, vehicle names, author
+handles and tag labels. On phones the two chip rows scroll sideways, the
+vehicle filter becomes a compact picker next to the search field and the card
+grid is two columns with one specific tag pill and no arrow clutter; on wide
+screens the chips wrap so nothing hides off-screen.
+
+### Publishing and sharing
+
+- **PUBLISH** in the studio app bar opens a dialog (title, optional author,
+  1–6 tags) and uploads the current wrap as the same Tesla-ready PNG that
+  EXPORT WRAP produces.
+- `server/galleryd` validates the upload (PNG magic, ≤ 3 MB, title 2–48
+  chars, ≤ 6 slug tags, 10 uploads/hour/IP) and keeps `<id>.json` + `<id>.png`
+  under `/var/lib/tesla-wraps/gallery`. nginx proxies `/api/` to
+  `127.0.0.1:8791`; see `DEPLOY.md` for the systemd unit.
+- Community cards carry a share button: `navigator.share` when the browser
+  offers it, otherwise the `/?share=<id>` link is copied to the clipboard.
+  Opening such a link lands on the gallery, which fetches the design by id and
+  opens it straight in the studio (`main.dart` routes `?share=` to the
+  gallery).
 
 ## AI providers
 
@@ -567,6 +636,10 @@ lib/
     studio_page.dart            the design screen
   services/
     ai_service.dart             real provider calls
+    community_service.dart      community gallery API client
+    design_tags.dart            tag labels, slugify, preset auto-tagging
+    theme_catalog.dart          the 26 football / city / original themes
+    share_service.dart          navigator.share + clipboard (web + stub)
     glb_texture_patch.dart      writes a wrap texture into a GLB
     wrap_texture.dart           atlas to preview texture, gaps filled
     image_source.dart           platform image picker (web + stub)
@@ -587,6 +660,8 @@ lib/
     layer_canvas.dart           editable 2D preview (draw, drag layers)
     wrap_tile.dart              ready-made wrap card used by home, gallery and picker
 .github/workflows/            CI and GitHub Pages deployment
+server/galleryd/main.go       community gallery API (Go, stdlib only)
+tool/generate_theme_wraps.py  paints the 26 theme collections for every vehicle
 deploy/nginx.conf             static hosting config for the Docker image
 Dockerfile                    release image, built on the stable Flutter SDK
 ```
