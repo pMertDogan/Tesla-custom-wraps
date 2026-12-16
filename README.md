@@ -34,7 +34,7 @@ templates.
    and the 3D car side by side (stacked on phones), with every brush stroke,
    text move, undo and layer change painted onto the car within a frame or two
    — no reload, no camera reset.
-7. **Gallery, tags and themes** — the gallery carries 560+ wraps: Tesla's own
+7. **Gallery, tags and themes** — the gallery carries 1,550+ wraps: Tesla's own
    examples auto-tagged by style, 26 generated theme collections (10 football
    clubs, 8 cities, 8 originals such as Anatolian Kilim and Ottoman Tiles) and
    wraps published by the community. Filter by collection (FOOTBALL, CITIES,
@@ -192,17 +192,26 @@ The gallery mixes three sources into one tagged catalogue:
 - **Tesla's examples** — every `<vehicle>/example/*.png`, auto-tagged from the
   file name by `DesignTags.forPreset` (`Camo_Blue` → Camo, Blue; `Sakura` →
   Nature, Floral, Pink; …).
-- **Theme collections** — 26 designs painted for every vehicle by
-  `tool/generate_theme_wraps.py` into `<vehicle>/theme/<id>.png`:
-  10 football clubs (Galatasaray, Fenerbahçe, Beşiktaş, Trabzonspor,
-  Başakşehir, Real Madrid, Barcelona, Liverpool, Bayern, Juventus), 8 cities
-  (İstanbul, Ankara, İzmir, Antalya, Bursa, Cappadocia, New York, Tokyo) and
-  8 originals (Anatolian Kilim, Ottoman Tiles, Aurora Drift, Sakura Storm,
-  Desert Mirage, Cyber Circuit, Carbon Stealth, Tulip Bloom). The script clips
+- **Theme collections** — 108 designs painted for every vehicle by
+  `tool/generate_theme_wraps.py` into `<vehicle>/theme/<id>.png`
+  (1,296 atlases, palette-quantised to ~25 KB each):
+  50 football clubs (Galatasaray, Fenerbahçe, Beşiktaş, Trabzonspor,
+  Başakşehir, Real Madrid, Barcelona, Liverpool, Bayern, Juventus plus
+  Samsunspor, Konyaspor, Manchester City, Manchester United, Arsenal, Chelsea,
+  PSG, Inter, AC Milan, Dortmund, Atlético, Ajax, Benfica, Porto, Boca, River,
+  Flamengo and more), 50 cities (25 Turkish cities including İstanbul, Ankara,
+  İzmir, Antalya, Bursa, Trabzon, Konya, Kayseri, Mardin, Diyarbakır, Edirne,
+  Muğla, Van, Rize, Gaziantep, Adana, Kocaeli, Çanakkale and 25 world cities
+  including Paris, London, Rome, Berlin, Amsterdam, Prague, Lisbon, Athens,
+  Moscow, Dubai, Cairo, Rio, Sydney, Cape Town, Singapore, Hong Kong, Shanghai,
+  Seoul, Bangkok, Mumbai, Los Angeles) and 8 originals (Anatolian Kilim,
+  Ottoman Tiles, Aurora Drift, Sakura Storm, Desert Mirage, Cyber Circuit,
+  Carbon Stealth, Tulip Bloom). The script clips
   each painting to the vehicle's template alpha, so a theme is a paint-ready
   atlas. Titles, tags and ids mirror `lib/services/theme_catalog.dart` — keep
   the two in sync. Re-run the script after editing the palettes:
-  `python3 tool/generate_theme_wraps.py`.
+  `python3 tool/generate_theme_wraps.py` (parallel, ~50 s) and update the Dart
+  catalogue with `python3 tool/generate_theme_wraps.py --emit-dart`.
 - **Community wraps** — published from the studio and stored by the small Go
   service in `server/galleryd/`.
 
@@ -638,7 +647,7 @@ lib/
     ai_service.dart             real provider calls
     community_service.dart      community gallery API client
     design_tags.dart            tag labels, slugify, preset auto-tagging
-    theme_catalog.dart          the 26 football / city / original themes
+    theme_catalog.dart          the 108 football / city / original themes
     share_service.dart          navigator.share + clipboard (web + stub)
     glb_texture_patch.dart      writes a wrap texture into a GLB
     wrap_texture.dart           atlas to preview texture, gaps filled
@@ -661,7 +670,7 @@ lib/
     wrap_tile.dart              ready-made wrap card used by home, gallery and picker
 .github/workflows/            CI and GitHub Pages deployment
 server/galleryd/main.go       community gallery API (Go, stdlib only)
-tool/generate_theme_wraps.py  paints the 26 theme collections for every vehicle
+tool/generate_theme_wraps.py  paints the 108 theme collections for every vehicle
 deploy/nginx.conf             static hosting config for the Docker image
 Dockerfile                    release image, built on the stable Flutter SDK
 ```

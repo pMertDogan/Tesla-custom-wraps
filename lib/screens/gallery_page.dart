@@ -202,12 +202,41 @@ class _GalleryPageState extends State<GalleryPage> {
         tagCounts[tag] = (tagCounts[tag] ?? 0) + 1;
       }
     }
-    final sortedTags = tagCounts.keys.toList()
-      ..sort((a, b) {
-        final diff = tagCounts[b]!.compareTo(tagCounts[a]!);
-        return diff != 0 ? diff : a.compareTo(b);
-      });
-    final tagOptions = sortedTags.take(compact ? 40 : 20).toList();
+    final sortedTags = tagCounts.keys.toList();
+    // Ties (every club appears on 12 vehicles) follow the catalogue order, so
+    // Galatasaray / Fenerbahçe / İstanbul / Ankara sit at the front of the row.
+    final canonical = <String, int>{};
+    var order = 0;
+    for (final theme in ThemeCatalog.themes) {
+      for (final tag in theme.tags) {
+        canonical.putIfAbsent(tag, () => order++);
+      }
+    }
+    // Inside a collection the 50 clubs / cities come first; colour and motif
+    // tags follow, so the chip row starts with Galatasaray, Fenerbahçe, …
+    final collectionIds = _themeFilter == null
+        ? const <String>{}
+        : ThemeCatalog.themes
+              .where((theme) => theme.kind == _themeFilter)
+              .map((theme) => theme.id)
+              .toSet();
+    sortedTags.sort((a, b) {
+      if (_themeFilter != null) {
+        final pa = collectionIds.contains(a) ? 0 : 1;
+        final pb = collectionIds.contains(b) ? 0 : 1;
+        if (pa != pb) return pa.compareTo(pb);
+      }
+      final diff = tagCounts[b]!.compareTo(tagCounts[a]!);
+      if (diff != 0) return diff;
+      final ia = canonical[a] ?? 99999;
+      final ib = canonical[b] ?? 99999;
+      if (ia != ib) return ia.compareTo(ib);
+      return a.compareTo(b);
+    });
+    // A collection with 50 clubs or cities shows every tag; the unfiltered row
+    // stays to the most common tags so it does not push the grid off screen.
+    final tagLimit = _themeFilter != null ? 60 : (compact ? 28 : 20);
+    final tagOptions = sortedTags.take(tagLimit).toList();
     if (_tagFilter != null && !tagOptions.contains(_tagFilter)) {
       tagOptions.insert(0, _tagFilter!);
     }
