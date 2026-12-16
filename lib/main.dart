@@ -55,7 +55,7 @@ class _TeslaWrapStudioAppState extends State<TeslaWrapStudioApp> {
     return AppScope(
       state: _state,
       child: MaterialApp(
-        title: 'Tesla Wrap Studio',
+        title: 'Tesla Wrap Studio — Custom Tesla Wraps, Themes & Live 3D',
         debugShowCheckedModeBanner: false,
         theme: buildStudioTheme(),
         // `?share=<id>` links land straight on the gallery, which fetches the

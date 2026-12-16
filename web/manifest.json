@@ -1,12 +1,12 @@
 {
     "id": "/",
-    "name": "Tesla Wrap Studio",
+    "name": "Tesla Wrap Studio — Custom Tesla Wrap Designer",
     "short_name": "Wrap Studio",
-    "description": "Design custom Tesla wraps with AI and export print-ready PNGs that fit the vehicle's body panels.",
+    "description": "Design custom Tesla wraps with AI or 1,560+ ready-made themes, paint in 2D and see it live on a 3D Tesla, publish to the community gallery and export Tesla-ready PNGs.",
     "lang": "en",
     "dir": "ltr",
-    "start_url": ".",
-    "scope": ".",
+    "start_url": "/",
+    "scope": "/",
     "display": "standalone",
     "display_override": ["window-controls-overlay", "standalone", "browser"],
     "orientation": "any",
@@ -16,23 +16,25 @@
     "prefer_related_applications": false,
     "icons": [
         {
-            "src": "icons/Icon-192.png",
+            "src": "icons/Icon-192.png?v=2",
             "sizes": "192x192",
-            "type": "image/png"
+            "type": "image/png",
+            "purpose": "any"
         },
         {
-            "src": "icons/Icon-512.png",
+            "src": "icons/Icon-512.png?v=2",
             "sizes": "512x512",
-            "type": "image/png"
+            "type": "image/png",
+            "purpose": "any"
         },
         {
-            "src": "icons/Icon-maskable-192.png",
+            "src": "icons/Icon-maskable-192.png?v=2",
             "sizes": "192x192",
             "type": "image/png",
             "purpose": "maskable"
         },
         {
-            "src": "icons/Icon-maskable-512.png",
+            "src": "icons/Icon-maskable-512.png?v=2",
             "sizes": "512x512",
             "type": "image/png",
             "purpose": "maskable"
