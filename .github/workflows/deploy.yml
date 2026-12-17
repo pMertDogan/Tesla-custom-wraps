@@ -64,9 +64,10 @@ jobs:
           flutter build web \
             --release \
             --base-href "/${GITHUB_REPOSITORY#*/}/"
-          test -f build/web/models/tesla-model-3-2024-plus.glb
-          test -f build/web/models/tesla-model-s-2021-plus.glb
-          test -f build/web/models/tesla-model-x-2021-plus.glb
+          test -f build/web/models/v4/tesla-model-3-2024-plus.glb
+          test -f build/web/models/v4/tesla-model-s-2021-plus.glb
+          test -f build/web/models/v4/tesla-model-x-2021-plus.glb
+          test ! -e build/web/models/v3
           test -f build/web/vendor/draco/meshopt_decoder.module.js
           test -f build/web/vendor/model-viewer.min.js
 
