@@ -53,6 +53,13 @@ bool hasVehicleViewerBase() => hasViewerLiveBase();
 /// Repaints and uploads the live wrap texture from a JSON layer payload.
 bool updateVehicleViewerLive(String payload) => updateViewerLive(payload);
 
+/// Toggles a 3D animation group (trunk/frunk/doorsLeft/doorsRight/doors/charge).
+Map<String, dynamic>? toggleVehicleViewerAnimation(String key) =>
+    toggleViewerAnimation(key);
+
+/// Animation availability/state for the active 3D model.
+Map<String, dynamic>? vehicleViewerAnimationInfo() => viewerAnimationInfo();
+
 /// Bakes [layers] into [base] at the vehicle's template resolution.
 ///
 /// The 3D texture and the exported PNG have to share the template's aspect

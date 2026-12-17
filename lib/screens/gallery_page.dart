@@ -235,7 +235,8 @@ class _GalleryPageState extends State<GalleryPage> {
     });
     // A collection with 50 clubs or cities shows every tag; the unfiltered row
     // stays to the most common tags so it does not push the grid off screen.
-    final tagLimit = _themeFilter != null ? 60 : (compact ? 28 : 20);
+    // Crest and emblem chips need room alongside the 50 club chips.
+    final tagLimit = _themeFilter != null ? 90 : (compact ? 28 : 20);
     final tagOptions = sortedTags.take(tagLimit).toList();
     if (_tagFilter != null && !tagOptions.contains(_tagFilter)) {
       tagOptions.insert(0, _tagFilter!);

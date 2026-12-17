@@ -416,6 +416,7 @@
     resetLive();
     if (!el.__wrapLoadHooked) {
       el.__wrapLoadHooked = true;
+      bindClickToggle(el);
       el.addEventListener('load', function () {
         if (live.pending && live.baseReady && !live.busy) {
           pumpLive();
@@ -508,6 +509,173 @@
     });
   }
 
+  // -----------------------------------------------------------------
+  // Animation (doors / trunk / frunk / charge port)
+  // -----------------------------------------------------------------
+
+  var OPEN_NAMES = {
+    trunk: ['TrunkAnimation'],
+    frunk: ['HoodAnimation'],
+    charge: ['ChargeportAnimation', 'ChargeportGlobalAnimation'],
+    doorsLeft: ['LFDoorAnimation', 'LRDoorAnimation', 'LFWindowAnimation', 'LRWindowAnimation', 'LFDoorMirrorAnimation'],
+    doorsRight: ['RFDoorAnimation', 'RRDoorAnimation', 'RFWindowAnimation', 'RRWindowAnimation', 'RFDoorMirrorAnimation'],
+    doors: ['LFDoorAnimation', 'LRDoorAnimation', 'RFDoorAnimation', 'RRDoorAnimation',
+            'LFWindowAnimation', 'LRWindowAnimation', 'RFWindowAnimation', 'RRWindowAnimation',
+            'LFDoorMirrorAnimation', 'RFDoorMirrorAnimation']
+  };
+
+  // Per-element animation open/close state.
+  function animState(el) {
+    if (!el.__wrapAnim) el.__wrapAnim = {open: {}};
+    return el.__wrapAnim;
+  }
+
+  function availableNames(el) {
+    if (!el || !el.availableAnimations) return [];
+    return el.availableAnimations.slice();
+  }
+
+  function hasAnim(el, name) {
+    return availableNames(el).indexOf(name) >= 0;
+  }
+
+  function pickNames(el, key) {
+    var wanted = OPEN_NAMES[key] || [key];
+    var out = [];
+    for (var i = 0; i < wanted.length; i++) {
+      if (hasAnim(el, wanted[i])) out.push(wanted[i]);
+    }
+    // Model X falcon doors use split/complete names.
+    if (key === 'doorsLeft' || key === 'doors') {
+      ['LRDoorAnimationComplete','LRDoorAnimationTop','LRDoorAnimationBottom','LRDoorSensorAnimation'].forEach(function(n){ if (hasAnim(el,n) && out.indexOf(n)<0) out.push(n); });
+    }
+    if (key === 'doorsRight' || key === 'doors') {
+      ['RRDoorAnimationComplete','RRDoorAnimationTop','RRDoorAnimationBottom','RRDoorSensorAnimation'].forEach(function(n){ if (hasAnim(el,n) && out.indexOf(n)<0) out.push(n); });
+    }
+    return out;
+  }
+
+  function setAnimationAtEnd(el, name, open) {
+    try {
+      el.animationName = name;
+      el.timeScale = 1;
+      // Jump to end state without playing.
+      el.currentTime = open ? (el.duration || 1) : 0;
+      el.pause();
+    } catch (e) {}
+  }
+
+  /**
+   * Toggles a named animation group (trunk/frunk/doorsLeft/doorsRight/doors/charge).
+   * Plays the clip forward to open, backward to close.
+   */
+  function toggleAnimation(key) {
+    var el = element();
+    if (!el || !el.loaded) return { ok: false, reason: 'not-loaded' };
+    var names = pickNames(el, key);
+    if (!names.length) return { ok: false, reason: 'missing', names: [] };
+    var st = animState(el);
+    var open = !st.open[key];
+    st.open[key] = open;
+    for (var i = 0; i < names.length; i++) {
+      try {
+        el.animationName = names[i];
+        if (open) {
+          el.timeScale = 1;
+          el.currentTime = 0;
+          el.play();
+        } else {
+          // Play in reverse from the end.
+          el.currentTime = el.duration || 1;
+          el.timeScale = -1;
+          el.play();
+        }
+      } catch (e) {}
+    }
+    return { ok: true, open: open, names: names };
+  }
+
+  /** Returns animation capability/state for the loaded model. */
+  function animationInfo() {
+    var el = element();
+    if (!el || !el.loaded) return { loaded: false, available: [], open: {} };
+    var st = animState(el);
+    var available = availableNames(el);
+    return {
+      loaded: true,
+      available: available,
+      open: st.open || {},
+      can: {
+        trunk: pickNames(el, 'trunk').length > 0,
+        frunk: pickNames(el, 'frunk').length > 0,
+        doorsLeft: pickNames(el, 'doorsLeft').length > 0,
+        doorsRight: pickNames(el, 'doorsRight').length > 0,
+        charge: pickNames(el, 'charge').length > 0
+      }
+    };
+  }
+
+  function hitAnimationKey(el, clientX, clientY) {
+    try {
+      var rect = el.getBoundingClientRect();
+      var x = clientX - rect.left;
+      var y = clientY - rect.top;
+      // materialFromPoint gives us the material name under the pointer.
+      var mat = el.materialFromPoint ? el.materialFromPoint(x, y) : null;
+      var mname = (mat && mat.name ? mat.name : '').toLowerCase();
+      // surfaceFromPoint gives a stable primitive string; use it as fallback.
+      var surf = '';
+      try { surf = (el.surfaceFromPoint ? el.surfaceFromPoint(x, y) : '') || ''; } catch (e2) {}
+      var s = (mname + ' ' + surf).toLowerCase();
+
+      // Prefer explicit material/node hints first.
+      if (s.indexOf('trunk') >= 0 || s.indexOf('tailgate') >= 0 || s.indexOf('boot') >= 0) return 'trunk';
+      if (s.indexOf('hood') >= 0 || s.indexOf('frunk') >= 0) return 'frunk';
+      if (s.indexOf('charge') >= 0) return 'charge';
+      if (s.indexOf('door_lf') >= 0 || s.indexOf('door_lr') >= 0 || s.indexOf('window_l') >= 0) return 'doorsLeft';
+      if (s.indexOf('door_rf') >= 0 || s.indexOf('door_rr') >= 0 || s.indexOf('window_r') >= 0) return 'doorsRight';
+      if (s.indexOf('door') >= 0) return (x < rect.width / 2) ? 'doorsLeft' : 'doorsRight';
+
+      // Heuristic fallback by hit position when names are not exposed.
+      var nx = (x / Math.max(1, rect.width));
+      var ny = (y / Math.max(1, rect.height));
+      // rear area
+      if (nx < 0.28 && ny > 0.30 && ny < 0.78) return pickNames(el, 'trunk').length ? 'trunk' : null;
+      // front hood area
+      if (nx > 0.72 && ny > 0.28 && ny < 0.70) return pickNames(el, 'frunk').length ? 'frunk' : null;
+      // side doors
+      if (ny > 0.25 && ny < 0.78 && nx > 0.28 && nx < 0.72) return (y < rect.height * 0.52) ? 'doorsLeft' : 'doorsRight';
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function bindClickToggle(el) {
+    if (el.__wrapClickBound) return;
+    el.__wrapClickBound = true;
+    var down = null;
+    el.addEventListener('pointerdown', function (ev) {
+      down = {x: ev.clientX, y: ev.clientY, t: Date.now()};
+    }, true);
+    el.addEventListener('pointerup', function (ev) {
+      if (!down) return;
+      var dx = ev.clientX - down.x;
+      var dy = ev.clientY - down.y;
+      var dt = Date.now() - down.t;
+      var moved = Math.sqrt(dx * dx + dy * dy);
+      down = null;
+      // Ignore drags/orbit gestures; treat only quick taps as clicks.
+      if (moved > 8 || dt > 700) return;
+      var key = hitAnimationKey(el, ev.clientX, ev.clientY);
+      if (!key) return;
+      var result = toggleAnimation(key);
+      // Expose last action for Flutter polling/debug.
+      el.__wrapLastAnim = { key: key, result: result, at: Date.now() };
+      el.dispatchEvent(new CustomEvent('wrap-animation', { detail: { key: key, result: result } }));
+    }, true);
+  }
+
   window.studioViewer = {
     load: load,
     attach: attach,
@@ -517,6 +685,8 @@
     setAutoRotate: setAutoRotate,
     setView: setView,
     resetView: resetView,
-    saveImage: saveImage
+    saveImage: saveImage,
+    toggleAnimation: toggleAnimation,
+    animationInfo: animationInfo
   };
 })();

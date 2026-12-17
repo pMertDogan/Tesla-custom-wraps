@@ -31,6 +31,12 @@ bool hasViewerLiveBase() => false;
 /// Live texture updates are browser-only.
 bool updateViewerLive(String payload) => false;
 
+/// 3D model animation controls are browser-only.
+Map<String, dynamic>? toggleViewerAnimation(String key) => null;
+
+/// 3D model animation controls are browser-only.
+Map<String, dynamic>? viewerAnimationInfo() => null;
+
 /// Builds the 3D view.
 ///
 /// This is the non-browser implementation and is never called: [VehicleViewer]

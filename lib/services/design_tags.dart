@@ -257,6 +257,27 @@ class DesignTags {
     'vienna': 'Vienna',
     'walls': 'City Walls',
     'warm': 'Warm',
+    // Crest variations and expanded studio themes.
+    'arctic': 'Arctic',
+    'blocks': 'Blocks',
+    'botanical': 'Botanical',
+    'checker': 'Checker',
+    'crest': 'Crest',
+    'damask': 'Damask',
+    'emblem': 'Emblem',
+    'flow': 'Flow',
+    'hex': 'Hex',
+    'ice': 'Ice',
+    'leaf': 'Leaf',
+    'lines': 'Lines',
+    'marble': 'Marble',
+    'outdoor': 'Outdoor',
+    'prism': 'Prism',
+    'radial': 'Radial',
+    'stars': 'Stars',
+    'topo': 'Topo',
+    'urban': 'Urban',
+    'wave': 'Wave',
   };
 
   /// Display label of [slug].

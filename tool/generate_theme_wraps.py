@@ -16,6 +16,8 @@ import random
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
+import expand_theme_wraps as wrap_x
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VEHICLES = [
     'cybertruck', 'model3', 'model3-2024-base', 'model3-2024-performance',
@@ -1931,11 +1933,41 @@ def build_extra_themes():
 THEMES.update(build_extra_themes())
 
 
+def _install_expansion():
+    """Adds the club-crest variations and the new original studio themes."""
+    specs = []
+    for team_id, spec in FOOTBALL.items():
+        short, _title, _fn, colors, _kind, tags = spec
+        name = TEAM_DISPLAY_NAMES.get(team_id, short)
+        specs.append((team_id, name, colors, tags))
+    for team_id, (title, _kind, colors, tags) in EXTRA_TEAMS.items():
+        specs.append((team_id, TEAM_DISPLAY_NAMES.get(team_id, title), colors, tags))
+
+    crests = wrap_x.crest_themes(specs)
+    customs = wrap_x.original_themes()
+    team_ids = {spec[0] for spec in specs}
+    ordered = {}
+    for theme_id, value in THEMES.items():
+        ordered[theme_id] = value
+        if theme_id in team_ids:
+            ordered[f'{theme_id}-crest'] = crests[f'{theme_id}-crest']
+            ordered[f'{theme_id}-emblem'] = crests[f'{theme_id}-emblem']
+    for theme_id, value in customs.items():
+        if theme_id not in ordered:
+            ordered[theme_id] = value
+    THEMES.clear()
+    THEMES.update(ordered)
+
+
+_install_expansion()
+
+
 def render(theme_id: str, vehicle: str) -> Image.Image:
     folder = os.path.join(ROOT, vehicle)
     template = Image.open(os.path.join(folder, 'template.png')).convert('RGBA')
     w, h = template.size
     base = Image.new('RGB', (w, h), (10, 10, 10))
+    wrap_x.attach_layout(base, template, vehicle)
     art = THEMES[theme_id][3]
     painted = art(base, random.Random(theme_id))
     if painted is None:
@@ -1962,10 +1994,17 @@ def _render_job(job):
 
 def emit_theme_dart():
     """Rewrites lib/services/theme_catalog.dart from THEMES."""
+    counts = {}
+    for kind, _title, _tags, _fn in THEMES.values():
+        counts[kind] = counts.get(kind, 0) + 1
     entries = []
     for theme_id, (kind, title, tags, _fn) in THEMES.items():
         tags_dart = ', '.join("'%s'" % t for t in tags)
-        if kind == 'football':
+        if kind == 'football' and 'crest' in tags:
+            blurb = 'Club crest hero artwork and club colours for %s.' % title
+        elif kind == 'football' and 'emblem' in tags:
+            blurb = 'Repeating club emblem camo and club colours for %s.' % title
+        elif kind == 'football':
             blurb = 'Football club colours and pattern for %s.' % title
         elif kind == 'city':
             blurb = '%s: a city theme painted for the wrap panels.' % title
@@ -2013,8 +2052,9 @@ def emit_theme_dart():
         "  });",
         "}",
         "",
-        "/// The themed collections shipped with the app: 50 football clubs, 50 cities",
-        "/// and 8 original themes.",
+        "/// The themed collections shipped with the app: %d football themes, %d city"
+        % (counts.get('football', 0), counts.get('city', 0)),
+        "/// themes and %d original studio themes." % counts.get('custom', 0),
         "class ThemeCatalog {",
         "  const ThemeCatalog._();",
         "",

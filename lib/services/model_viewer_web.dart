@@ -37,7 +37,39 @@ external JSBoolean _hasLiveBase();
 @JS('studioViewer.updateLive')
 external JSBoolean _updateLive(JSString payload);
 
+@JS('studioViewer.toggleAnimation')
+external JSAny? _toggleAnimation(JSString key);
+
+@JS('studioViewer.animationInfo')
+external JSAny? _animationInfo();
+
 Future<void>? _viewerLoad;
+
+/// Toggles an animation group (trunk/frunk/doorsLeft/doorsRight/doors/charge).
+Map<String, dynamic>? toggleViewerAnimation(String key) {
+  try {
+    final result = _toggleAnimation(key.toJS);
+    if (result == null) return null;
+    final dart = result.dartify();
+    if (dart is Map) return Map<String, dynamic>.from(dart);
+    return {'raw': dart};
+  } on Object {
+    return null;
+  }
+}
+
+/// Returns available animations/capabilities for the loaded 3D model.
+Map<String, dynamic>? viewerAnimationInfo() {
+  try {
+    final result = _animationInfo();
+    if (result == null) return null;
+    final dart = result.dartify();
+    if (dart is Map) return Map<String, dynamic>.from(dart);
+    return {'raw': dart};
+  } on Object {
+    return null;
+  }
+}
 
 /// Downloads the viewer bundle if it is not there yet.
 ///

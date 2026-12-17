@@ -154,6 +154,7 @@ class _StudioPageState extends State<StudioPage> {
   bool _autoRotate = false;
   String _cameraView = 'three-quarter';
   bool _savingPreview = false;
+  final Set<String> _openParts = <String>{};
 
   /// Ideas offered under the prompt box.
   late List<WrapIdea> _suggestions = _ideas.ideas();
@@ -1377,8 +1378,26 @@ class _StudioPageState extends State<StudioPage> {
     setState(() {
       _cameraView = 'three-quarter';
       _autoRotate = false;
+      _openParts.clear();
     });
     resetVehicleViewer();
+  }
+
+  void _togglePart(String key, String label) {
+    final res = toggleVehicleViewerAnimation(key);
+    final ok = res?['ok'] == true;
+    if (ok) {
+      final open = res?['open'] == true;
+      setState(() {
+        if (open) {
+          _openParts.add(key);
+        } else {
+          _openParts.remove(key);
+        }
+      });
+    } else {
+      _notify('$label bu modelde açılamıyor.');
+    }
   }
 
   /// Gives the preview the whole window, hiding the sidebar, the tool rail
@@ -3053,6 +3072,14 @@ class _StudioPageState extends State<StudioPage> {
             _cameraButton('REAR', 'rear', 'Rear view'),
             const SizedBox(width: 4),
             Container(width: 1, height: 22, color: Colors.white12),
+            const SizedBox(width: 8),
+            _partButton('BAGAJ', 'trunk', 'Bagajı aç/kapat'),
+            _partButton('FRUNK', 'frunk', 'Ön bagajı aç/kapat'),
+            _partButton('SOL', 'doorsLeft', 'Sol kapıları aç/kapat'),
+            _partButton('SAĞ', 'doorsRight', 'Sağ kapıları aç/kapat'),
+            _partButton('ŞARJ', 'charge', 'Şarj kapağını aç/kapat'),
+            const SizedBox(width: 4),
+            Container(width: 1, height: 22, color: Colors.white12),
             const SizedBox(width: 4),
             Semantics(
               label: 'Toggle auto-rotate',
@@ -3211,6 +3238,45 @@ class _StudioPageState extends State<StudioPage> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _partButton(String label, String key, String tooltip) {
+    final open = _openParts.contains(key);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      child: Semantics(
+        label: tooltip,
+        button: true,
+        container: true,
+        excludeSemantics: true,
+        child: Tooltip(
+          message: '$tooltip (model üstüne tıklayarak da açılır)',
+          child: InkWell(
+            borderRadius: BorderRadius.circular(7),
+            onTap: () => _togglePart(key, label),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: open ? StudioColors.aiAccent : Colors.white.withAlpha(12),
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(
+                  color: open ? StudioColors.aiAccent : Colors.white24,
+                ),
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: open ? Colors.white : Colors.white70,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.6,
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
