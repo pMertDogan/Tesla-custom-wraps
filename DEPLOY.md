@@ -11,7 +11,7 @@ zone SSL mode `full`).
 - nginx vhost: `/etc/nginx/sites-available/wraps.763p.me` (443, self-signed
   origin cert `gastown` — Cloudflare terminates TLS at the edge)
 - DNS: Cloudflare zone `763p.me`, A record `wraps` (proxied)
-- The 3D viewer serves `models/v3/*.glb` with a one-year `immutable` cache
+- The 3D viewer serves `models/v4/*.glb` with a one-year `immutable` cache
   header. After changing models, bump the directory (`models/v4/`) or purge
   the Cloudflare/browser cache.
 - The vhost sends `X-Content-Type-Options: nosniff`, so every font extension
@@ -82,7 +82,7 @@ limited to 10/hour/IP. Stored PNGs are served `immutable` for a year.
 ## Model pipeline
 
 Official Tesla-app GLBs live in `assets/models/` (see `assets/models/README.md`).
-Compressed viewer copies in `web/models/v3/` are rebuilt with
+Compressed viewer copies in `web/models/v4/` are rebuilt with
 `tool/compress_models.sh` (bake UVs → Draco/WebP → fix defrost planes →
 `tool/strip_stage.py` removes ground/light-beam/projection props).
 Refreshing from a new app bundle needs the extractor + Meshopt decompression
@@ -95,9 +95,9 @@ Restore the timestamped `/var/www/tesla-wraps.bak-<stamp>` directory over
 
 ## Known limits
 
-- What is exact: the exported PNG carries Tesla's panel mask. The 3D preview is
-  a triplanar projection baked into `TEXCOORD_1`, not Tesla's panel atlas, so
-  it shows the design in the right orientation and scale but not per-panel
-  accuracy on every panel.
+- The exported PNG uses Tesla's panel mask, and the 3D body samples the same
+  `TEXCOORD_1` panel atlas shipped on the official GLBs, so 2D strokes stay on
+  the same panel in 3D. Painted sub-parts without `TEXCOORD_1` receive the
+  triplanar fallback from `tool/bake_wrap_uvs.py` and are less exact.
 - GitHub push from this host's token lacks `contents:write` (403); deploys
   are built and shipped from this host. CI runs on GitHub when pushed.

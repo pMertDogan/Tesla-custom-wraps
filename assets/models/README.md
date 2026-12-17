@@ -7,8 +7,9 @@ official Tesla Android app with
 
 1. Meshopt/quantized geometry is decompressed with glTF Transform so
    `tool/bake_wrap_uvs.py` can read plain accessors.
-2. `tool/bake_wrap_uvs.py` writes wrap-preview `TEXCOORD_1` coordinates onto
-   the materials marked `extras.godot.kind == "car_paint"`.
+2. `tool/bake_wrap_uvs.py` preserves the `TEXCOORD_1` Paint Shop panel atlas
+   on the materials marked `extras.godot.kind == "car_paint"`; only painted
+   primitives that lack `TEXCOORD_1` get a projection fallback.
 3. `tool/compress_models.sh` Draco/WebP-compresses the baked models into
    `web/models/` for the browser viewer.
 

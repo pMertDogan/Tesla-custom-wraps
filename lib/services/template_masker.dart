@@ -122,6 +122,32 @@ class TemplateMasker {
     return PanelMask(width: width, height: height, alpha: alpha);
   }
 
+  /// Creates a genuinely blank, white wrap from a template's panel mask.
+  ///
+  /// The template itself is line art, not a design: using its bytes as the
+  /// starting canvas paints its black cut lines onto the 3D car. A blank wrap
+  /// keeps only the panel alpha and makes every visible texel white.
+  static Uint8List blankCanvas(PanelMask mask) {
+    final rgba = Uint8List(mask.width * mask.height * 4);
+    for (var i = 0; i < mask.alpha.length; i++) {
+      final offset = i * 4;
+      final alpha = mask.alpha[i];
+      if (alpha == 0) continue;
+      rgba[offset] = 255;
+      rgba[offset + 1] = 255;
+      rgba[offset + 2] = 255;
+      rgba[offset + 3] = alpha;
+    }
+    final image = img.Image.fromBytes(
+      width: mask.width,
+      height: mask.height,
+      bytes: rgba.buffer,
+      bytesOffset: rgba.offsetInBytes,
+      numChannels: 4,
+    );
+    return img.encodePng(image, level: 6);
+  }
+
   /// Clips a generated design to the panel layout of [mask].
   ///
   /// The artwork is cut back to the body panels and the file carries the

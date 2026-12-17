@@ -32,7 +32,7 @@ flutter:
   uses-material-design: true
   assets:
     # The 3D vehicle models are *not* bundled: the web build serves the
-    # compressed copies from web/models/v3/ (19 MB instead of 71 MB) and the
+    # compressed copies from web/models/v4/ (19 MB instead of 71 MB) and the
     # mobile and desktop builds have no 3D viewer. Keep the originals in
     # assets/models/ and rebuild the compressed set with
     # tool/compress_models.sh after changing them.

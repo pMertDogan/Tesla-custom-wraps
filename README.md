@@ -131,7 +131,7 @@ studio has two tabs: **2D** (the flat print file that gets exported) and **3D**
 own, but the template is an implementation detail of the export and the render
 adds nothing next to the 3D car.
 
-- The models live in `web/models/v3/` and are 18.5 MB together, down from 71 MB:
+- The models live in `web/models/v4/` and are 18.5 MB together, down from 71 MB:
   Draco geometry, WebP textures, a 0.5 simplify ratio and quantised attributes.
   `tool/compress_models.sh` rebuilds them from `assets/models/`.
 - The official models carry showroom-only geometry (ground shadow plane,
@@ -166,15 +166,15 @@ adds nothing next to the 3D car.
   `<model-viewer>` element, which is downloaded when the 3D tab is opened
   together with its Draco decoder (`web/vendor/`), so neither the home page nor
   the 2D studio pays for it.
-- **The design goes where the car is, not where the author's UVs happened to
-  point.** The models are the official Tesla-app models exported to GLB;
-  their UV sets were made for the app's own paint materials, not for Tesla's
-  wrap atlas. Painting the wrap through them smeared the design and left
-  holes. `tool/bake_wrap_uvs.py` therefore writes a second coordinate set
-  (`TEXCOORD_1`) into the painted geometry: along the car and up its side for
-  the flanks, along the car for bonnet, roof and boot, across the car for nose
-  and tail. `tool/compress_models.sh` runs it before compressing, and
-  `--prune-attributes false` keeps the attribute through optimisation.
+- **The design follows Tesla's panel atlas in 3D too.** The official Tesla-app
+  models already carry the Paint Shop panel atlas in `TEXCOORD_1`: every door,
+  hood, bumper and body vertex lands inside the matching island of the
+  vehicle's `template.png`. `tool/bake_wrap_uvs.py` preserves those coordinates
+  byte for byte and only writes a triplanar fallback for non-paint primitives
+  that have no `TEXCOORD_1`; `tool/compress_models.sh` runs it before
+  compressing, and `--prune-attributes false` keeps `TEXCOORD_1` through
+  optimisation. Overwriting that atlas with a generic projection was what made
+  a stroke on the right door appear on another panel.
 - At run time `GlbMaterialOverride` appends the texture to the GLB and points
   the paint material at it through that coordinate set. Glass, tyres, lights
   and chrome keep their own materials and their own UVs.
@@ -184,11 +184,11 @@ adds nothing next to the 3D car.
 - Model coverage: all 12 vehicles. Model S (2021+ and Plaid) shares the
   Palladium GLB, Model 3 2024+ Standard/Performance shares the Highland
   GLB, and Model Y 2025+ Performance/Premium shares the Juniper GLB.
-- What is exact and what is not: the exported PNG carries Tesla's panel mask, so
-  the wrap on the car is pixel accurate. The 3D preview is a projection, not
-  the atlas, so it shows the design in the right orientation and scale but not
-  per-panel accuracy. Matching Tesla's atlas exactly needs hand-authored UVs per
-  vehicle.
+- What is exact: the exported PNG carries Tesla's panel mask, and the 3D
+  preview uses the same `TEXCOORD_1` panel atlas for the painted body, so a
+  stroke painted on a panel in 2D lands on that same panel in 3D. Second-tier
+  painted parts that ship without `TEXCOORD_1` fall back to the triplanar
+  projection and may not line up panel for panel.
 
 ## Theme collections, tags and the community gallery
 
@@ -631,7 +631,7 @@ That is about 80 MB of assets on top of the engine, and only the images a
 screen actually shows are downloaded: the example gallery loads its tiles on
 demand.
 The 71 MB of original GLB models in `assets/models/` stay out of the bundle;
-the compressed copies in `web/models/v3/` are served as static files and fetched
+the compressed copies in `web/models/v4/` are served as static files and fetched
 only when the 3D tab opens.
 
 ## Project structure
@@ -697,10 +697,10 @@ and preserved proportions.
 
 | Script | What it does |
 | --- | --- |
-| `tool/compress_models.sh` | bakes the wrap UVs, compresses `assets/models/` into `web/models/v3/`, fixes the defrost planes and strips showroom props |
+| `tool/compress_models.sh` | preserves the wrap UVs (fallback only when missing), compresses `assets/models/` into `web/models/v4/`, fixes the defrost planes and strips showroom props |
 | `tool/strip_stage.py` | removes the ground shadow, light beams and projection planes from the viewer GLBs |
 | `tool/post_build_web.py` | after a web build: content-addressed font URLs in `FontManifest.json` (cache-safe MIME fix) and cache-busted `flutter_bootstrap.js` / `main.dart.js` entry points |
-| `tool/bake_wrap_uvs.py` | writes `TEXCOORD_1` into the painted geometry (standard library only) |
+| `tool/bake_wrap_uvs.py` | preserves the Tesla `TEXCOORD_1` panel atlas; fills only painted primitives missing it (standard library only) |
 | `tool/render_uv_check.py` | software render of a model's paint through a texture, for checking UVs without a browser (needs NumPy) |
 
 ## Roadmap

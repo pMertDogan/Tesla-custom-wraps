@@ -93,6 +93,9 @@ class _ExampleResult {
   final int lost;
 }
 
+/// Reads one RGBA pixel from an image.
+img.Pixel _pixel(img.Image image, int x, int y) => image.getPixel(x, y);
+
 /// Compares one example wrap with the mask of its vehicle.
 _ExampleResult _compare(
   Uint8List paintable,
@@ -346,5 +349,26 @@ void main() {
         );
       }
     });
+  });
+
+  test('blankCanvas paints only the panel white and keeps the mask alpha', () {
+    final mask = TemplateMasker.buildMask(_templateWithPanel(64))!;
+    final blank = TemplateMasker.blankCanvas(mask);
+    final out = img.decodePng(blank)!;
+
+    final panel = _pixel(out, 33, 33);
+    expect(panel.r, 255);
+    expect(panel.g, 255);
+    expect(panel.b, 255);
+    expect(panel.a, 255);
+
+    // Outside the panel stays empty and no template line art leaks through.
+    expect(_pixel(out, 2, 2).a, 0);
+    // Cut-line pixels keep the mask alpha but become white (no black outline).
+    final edge = _pixel(out, 17, 17);
+    expect(edge.r, 255);
+    expect(edge.g, 255);
+    expect(edge.b, 255);
+    expect(edge.a, 255);
   });
 }

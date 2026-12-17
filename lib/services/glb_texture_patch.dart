@@ -104,17 +104,17 @@ class GlbMaterialOverride {
 
   /// The vertex attribute the wrap is sampled through.
   ///
-  /// `tool/bake_wrap_uvs.py` writes a projection that runs along the car and
-  /// up its side into `TEXCOORD_1`, leaving the author's own UV set alone.
-  /// Painting through `TEXCOORD_0` is what used to smear the design.
+  /// Official Tesla models carry their Paint Shop panel atlas in
+  /// `TEXCOORD_1`; `tool/bake_wrap_uvs.py` preserves it and fills only missing
+  /// primitives with a projection. Painting through `TEXCOORD_0` is what used
+  /// to smear the design.
   static const String wrapUvSet = 'TEXCOORD_1';
 
-  /// Whether any primitive carries the baked wrap coordinates.
+  /// Whether any primitive carries the wrap coordinates.
   ///
-  /// Models built before `tool/bake_wrap_uvs.py` existed only have the
-  /// author's UV set; those still get a preview, just a less accurate one, so
-  /// the viewer falls back to `TEXCOORD_0` instead of sampling an attribute
-  /// the mesh does not have.
+  /// Older/generic models without `TEXCOORD_1` still get a preview, just a less
+  /// accurate one, so the viewer falls back to `TEXCOORD_0` instead of sampling
+  /// an attribute the mesh does not have.
   static bool usesWrapCoordinates(Map<String, dynamic> json) {
     final meshes = json['meshes'];
     if (meshes is! List) return false;

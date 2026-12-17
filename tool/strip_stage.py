@@ -12,7 +12,7 @@ This removes those nodes from the scene graph. The meshes and buffers stay in
 the file, but nothing references them, so they are neither drawn nor measured.
 It only edits the JSON chunk, so it is fast and lossless for everything else.
 
-    python3 tool/strip_stage.py web/models/v3/*.glb
+    python3 tool/strip_stage.py web/models/v4/*.glb
 """
 import json
 import struct

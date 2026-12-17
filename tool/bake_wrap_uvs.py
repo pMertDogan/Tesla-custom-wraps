@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
-"""Bakes wrap preview texture coordinates into the vehicle models.
+"""Preserves Tesla wrap UVs and fills only models that lack them.
 
-The models in `assets/models/` do not use Tesla's wrap template as their
-author UV set, so painting a wrap texture through them produced a smeared
-pattern with holes: the preview was showing the design in places the file never
-intended.
+Official Tesla-app models already carry the Paint Shop panel atlas in
+``TEXCOORD_1``. Those coordinates are authoritative: door, hood, bumper and
+body vertices land inside the corresponding islands of Tesla's template PNG.
+Overwriting them with a generic projection makes a stroke drawn on one panel
+appear on another panel in the 3D preview.
 
-This script replaces the UV set of the **painted** primitives with a projection
-that covers the wrap sensibly:
+For a generic/older model without that second UV set, this script can still
+add a fallback projection to the **painted** primitives that need it:
 
 * side facing triangles get the design running along the car and up its side,
 * top facing triangles (bonnet, roof, boot) get it running along the car,
 * front and rear facing triangles get it across the car.
 
-Every other primitive (glass, tyres, lights, trim) keeps its own UVs and
-materials, so the preview stays readable.
+Existing ``TEXCOORD_1`` accessors are never rewritten. Every other primitive
+(glass, tyres, lights, trim) keeps its own UVs and materials.
 
 Official Tesla-app models carry the paint choice in material extras
 (`extras.godot.kind == "car_paint"`). Those materials are preferred over name
@@ -22,9 +23,8 @@ heuristics because a body is split across several related PBR materials in the
 app exports. When no car-paint metadata is present, the previous name-based
 choice is kept as a fallback.
 
-The projection is not Tesla's panel layout - a model has no information about
-which triangle is a door and which is a wing. It is a stable, seamless way to
-show the design on the body; the exported PNG keeps Tesla's exact panel mask.
+The fallback projection is not Tesla's panel layout; it is only for models
+that do not ship the real atlas. Exported PNGs always keep Tesla's panel mask.
 
     python3 tool/bake_wrap_uvs.py --source assets/models --target build/models
 
@@ -215,7 +215,12 @@ def collect(document, blob):
 
 
 def bake(document, blob, scale_hint=None):
-    """Rewrites the UVs of the painted primitives. Returns the count."""
+    """Adds fallback UVs only where Tesla's panel-atlas UVs are absent.
+
+    Returns ``(preserved, projected)`` primitive counts. In particular, an
+    official model whose paint primitives already have ``TEXCOORD_1`` comes
+    through byte-for-byte unchanged apart from GLB JSON serialisation.
+    """
     materials = document.get("materials", [])
 
     # Official app models mark the paint materials explicitly. Fall back to
@@ -249,7 +254,14 @@ def bake(document, blob, scale_hint=None):
             primitives.append((primitive, world))
 
     if not primitives:
-        return 0
+        return (0, 0)
+
+    # Tesla's own second UV set is the panel atlas used by Paint Shop. Keep it
+    # exactly as exported; only a primitive without it needs the fallback.
+    preserved = sum(
+        1 for primitive, _world in primitives
+        if "TEXCOORD_1" in primitive["attributes"]
+    )
 
     # Bounds of everything that carries the wrap, in world space.
     lows = [float("inf")] * 3
@@ -276,7 +288,10 @@ def bake(document, blob, scale_hint=None):
         # works because the projection only needs the longest axis.
         pass
 
+    projected = 0
     for primitive, world_positions, world_normals in prepared:
+        if "TEXCOORD_1" in primitive["attributes"]:
+            continue
         uvs = []
         for index, point in enumerate(world_positions):
             if world_normals:
@@ -306,8 +321,9 @@ def bake(document, blob, scale_hint=None):
             uvs.append((u, v))
 
         _write_uvs(document, blob, primitive, uvs)
+        projected += 1
 
-    return len(prepared)
+    return (preserved, projected)
 
 
 def _write_uvs(document, blob, primitive, uvs):
@@ -359,13 +375,16 @@ def main(argv=None):
         source = os.path.join(args.source, name)
         target = os.path.join(args.target, name)
         document, blob = read_glb(source)
-        count = bake(document, blob)
-        if count == 0:
+        preserved, projected = bake(document, blob)
+        if preserved + projected == 0:
             print(f"{name}: no painted primitives, copied unchanged")
             open(target, "wb").write(open(source, "rb").read())
             continue
         write_glb(target, document, blob)
-        print(f"{name}: baked wrap coordinates into {count} primitives")
+        print(
+            f"{name}: preserved Tesla panel UVs on {preserved} primitives; "
+            f"added fallback UVs to {projected}"
+        )
 
     return 0
 

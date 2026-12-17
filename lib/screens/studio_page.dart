@@ -485,9 +485,15 @@ class _StudioPageState extends State<StudioPage> {
       );
       return;
     }
-    final design = await _conform(bytes, 'Blank canvas');
+    // A template is a line-art guide, not a blank design. Start from white
+    // panel pixels so its black cut lines never appear on the car.
+    final mask = _mask ?? TemplateMasker.buildMask(bytes);
+    final blank = mask == null ? bytes : TemplateMasker.blankCanvas(mask);
+    final design = await _conform(blank, 'Blank canvas');
     if (!mounted) return;
     _loadReadyDesign(design);
+    // White is useful over dark presets but invisible on a blank white wrap.
+    setState(() => _brushColor = 0xFF111111);
     if (announce) {
       _notify('Blank canvas ready. Use Draw, Text or Logo to make it yours.');
     }
