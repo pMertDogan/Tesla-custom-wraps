@@ -343,29 +343,40 @@ void main() {
   });
 
   group('WrapTexture', () {
-    test('fills the transparent gaps with the nearest panel colour', () {
-      final atlas = img.Image(width: 8, height: 8, numChannels: 4);
-      img.fill(atlas, color: img.ColorRgba8(0, 0, 0, 0));
-      // One painted island in the top left corner.
-      for (var y = 0; y < 2; y++) {
-        for (var x = 0; x < 2; x++) {
-          atlas.setPixelRgba(x, y, 200, 40, 10, 255);
+    test(
+      'keeps panel islands opaque and replaces far-outside pixels with neutral',
+      () {
+        final atlas = img.Image(width: 16, height: 16, numChannels: 4);
+        img.fill(atlas, color: img.ColorRgba8(0, 0, 0, 0));
+        // One painted island in the top left corner.
+        for (var y = 0; y < 2; y++) {
+          for (var x = 0; x < 2; x++) {
+            atlas.setPixelRgba(x, y, 200, 40, 10, 255);
+          }
         }
-      }
 
-      final built = img.decodePng(WrapTexture.build(img.encodePng(atlas)))!;
+        final built = img.decodePng(WrapTexture.build(img.encodePng(atlas)))!;
 
-      // The atlas keeps its size: the preview coordinates address it whole.
-      expect(built.width, 8);
-      expect(built.height, 8);
-      // The far corner took the colour of the only panel, and nothing is left
-      // transparent, which is what used to punch holes in the model.
-      for (final pixel in [built.getPixel(7, 7), built.getPixel(0, 5)]) {
-        expect(pixel.a, 255);
-        expect(pixel.r, 200);
-        expect(pixel.g, 40);
-      }
-    });
+        // The atlas keeps its size: the preview coordinates address it whole.
+        expect(built.width, 16);
+        expect(built.height, 16);
+
+        // Pixels next to the island keep the panel colour so UV seams do not
+        // punch holes in the model.
+        final near = built.getPixel(3, 0);
+        expect(near.a, 255);
+        expect(near.r, 200);
+        expect(near.g, 40);
+
+        // Pixels far outside the panel island must NOT carry the wrap colour:
+        // the old fill made interior/back-facing paint surfaces show the wrap.
+        final far = built.getPixel(15, 15);
+        expect(far.a, 255);
+        expect(far.r, 18);
+        expect(far.g, 18);
+        expect(far.b, 20);
+      },
+    );
 
     test('leaves an empty atlas alone instead of inventing a colour', () {
       final empty = img.Image(width: 4, height: 4, numChannels: 4);

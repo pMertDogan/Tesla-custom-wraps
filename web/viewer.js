@@ -59,12 +59,15 @@
   function fillGaps(data, w, h) {
     var total = w * h;
     var filled = new Uint8Array(total);
+    var origAlpha = new Uint8Array(total);
     var queue = new Int32Array(total);
     var head = 0;
     var tail = 0;
     var opaque = 0;
     for (var i = 0; i < total; i++) {
-      if (data[i * 4 + 3] > 8) {
+      var a = data[i * 4 + 3];
+      origAlpha[i] = a;
+      if (a > 8) {
         filled[i] = 1;
         queue[tail++] = i;
         opaque++;
@@ -83,22 +86,53 @@
       var n, ni;
       if (x + 1 < w) {
         n = index + 1;
-        if (!filled[n]) { filled[n] = 1; ni = n * 4; data[ni] = r; data[ni + 1] = g; data[ni + 2] = b; data[ni + 3] = 255; queue[tail++] = n; }
+        if (!filled[n]) { filled[n] = 1; ni = n * 4; data[ni] = r; data[ni + 1] = g; data[ni + 2] = b; queue[tail++] = n; }
       }
       if (x > 0) {
         n = index - 1;
-        if (!filled[n]) { filled[n] = 1; ni = n * 4; data[ni] = r; data[ni + 1] = g; data[ni + 2] = b; data[ni + 3] = 255; queue[tail++] = n; }
+        if (!filled[n]) { filled[n] = 1; ni = n * 4; data[ni] = r; data[ni + 1] = g; data[ni + 2] = b; queue[tail++] = n; }
       }
       if (y + 1 < h) {
         n = index + w;
-        if (!filled[n]) { filled[n] = 1; ni = n * 4; data[ni] = r; data[ni + 1] = g; data[ni + 2] = b; data[ni + 3] = 255; queue[tail++] = n; }
+        if (!filled[n]) { filled[n] = 1; ni = n * 4; data[ni] = r; data[ni + 1] = g; data[ni + 2] = b; queue[tail++] = n; }
       }
       if (y > 0) {
         n = index - w;
-        if (!filled[n]) { filled[n] = 1; ni = n * 4; data[ni] = r; data[ni + 1] = g; data[ni + 2] = b; data[ni + 3] = 255; queue[tail++] = n; }
+        if (!filled[n]) { filled[n] = 1; ni = n * 4; data[ni] = r; data[ni + 1] = g; data[ni + 2] = b; queue[tail++] = n; }
       }
     }
-    for (var j = 0; j < total; j++) data[j * 4 + 3] = 255;
+    // Dilate original alpha by a small radius so UV seams at panel edges are
+    // covered, but keep outside-panel pixels transparent. Making them opaque
+    // leaked the wrap colour onto interior/back-facing paint surfaces.
+    var radius = 4;
+    var dist = new Uint16Array(total);
+    var inf = 0xffff;
+    for (var i = 0; i < total; i++) dist[i] = origAlpha[i] > 8 ? 0 : inf;
+    head = 0; tail = 0;
+    for (var i = 0; i < total; i++) { if (dist[i] === 0) queue[tail++] = i; }
+    while (head < tail) {
+      var index = queue[head++];
+      var d = dist[index];
+      if (d >= radius) continue;
+      var x = index % w; var y = (index / w) | 0; var nd = d + 1;
+      if (x + 1 < w) { var n = index + 1; if (dist[n] > nd) { dist[n] = nd; queue[tail++] = n; } }
+      if (x > 0) { var n = index - 1; if (dist[n] > nd) { dist[n] = nd; queue[tail++] = n; } }
+      if (y + 1 < h) { var n = index + w; if (dist[n] > nd) { dist[n] = nd; queue[tail++] = n; } }
+      if (y > 0) { var n = index - w; if (dist[n] > nd) { dist[n] = nd; queue[tail++] = n; } }
+    }
+    // Outside the dilated panel mask: keep opaque but force neutral dark.
+    // Transparent pixels would need alphaMode changes and could punch holes in
+    // exterior shells; flood-filled wrap colours leaked onto interior/back faces.
+    for (var j = 0; j < total; j++) {
+      if (dist[j] <= radius) {
+        data[j * 4 + 3] = 255;
+      } else {
+        data[j * 4] = 18;
+        data[j * 4 + 1] = 18;
+        data[j * 4 + 2] = 20;
+        data[j * 4 + 3] = 255;
+      }
+    }
   }
 
   /**
