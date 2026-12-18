@@ -4,6 +4,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import '../core/theme.dart';
 import '../models/tesla_model.dart';
 import '../models/wrap_design.dart';
+import '../services/asset_paths.dart';
 import '../services/community_service.dart';
 import '../services/design_tags.dart';
 import '../services/export_service.dart';
@@ -112,6 +113,7 @@ class _GalleryPageState extends State<GalleryPage> {
             title: theme.name,
             tags: theme.tags,
             assetPath: path,
+            previewPath: previewAssetPath(path),
           ),
         );
       }
@@ -137,6 +139,7 @@ class _GalleryPageState extends State<GalleryPage> {
             title: title,
             tags: DesignTags.forPreset(title),
             assetPath: path,
+            previewPath: previewAssetPath(path),
           ),
         );
       }
@@ -177,9 +180,12 @@ class _GalleryPageState extends State<GalleryPage> {
         ? null
         : VehicleService.findById(_selectedVehicleId!);
 
+    // Ready-made themes and Tesla examples lead the grid (each has a rendered
+    // 3D car preview); community uploads follow so the first screen is not
+    // dominated by flat 2D atlases.
     final allEntries = <_GalleryEntry>[
-      for (final design in _community) _entryForCommunity(design),
       ..._catalog,
+      for (final design in _community) _entryForCommunity(design),
     ];
     final byVehicle = selected == null
         ? allEntries
@@ -413,7 +419,7 @@ class _GalleryPageState extends State<GalleryPage> {
                           maxCrossAxisExtent: compact ? 210 : 260,
                           mainAxisSpacing: compact ? 10 : 14,
                           crossAxisSpacing: compact ? 10 : 14,
-                          childAspectRatio: compact ? 0.67 : 0.84,
+                          childAspectRatio: compact ? 0.88 : 1.0,
                         ),
                         itemCount: visible.length,
                         itemBuilder: (context, index) {
@@ -422,6 +428,7 @@ class _GalleryPageState extends State<GalleryPage> {
                           return WrapTile(
                             key: ValueKey(entry.key),
                             assetPath: entry.assetPath,
+                            previewPath: entry.previewPath,
                             imageProvider: community == null
                                 ? null
                                 : NetworkImage(community.imageUri.toString()),
@@ -773,6 +780,7 @@ class _GalleryEntry {
     required this.title,
     required this.tags,
     this.assetPath,
+    this.previewPath,
     this.community,
     this.isCommunity = false,
     this.author,
@@ -783,6 +791,7 @@ class _GalleryEntry {
   final String title;
   final List<String> tags;
   final String? assetPath;
+  final String? previewPath;
   final CommunityDesign? community;
   final bool isCommunity;
   final String? author;

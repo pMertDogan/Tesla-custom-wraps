@@ -47,6 +47,7 @@ void main() {
             .listSync()
             .whereType<File>()
             .map((file) => file.uri.pathSegments.last)
+            .where((name) => name.endsWith('.png'))
             .toSet();
         expect(
           onDisk.difference(vehicle.exampleNames.toSet()),

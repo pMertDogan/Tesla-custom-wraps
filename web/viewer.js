@@ -558,16 +558,71 @@
   function setAnimationAtEnd(el, name, open) {
     try {
       el.animationName = name;
+      el.loop = false;
+      try { el.removeAttribute('loop'); } catch(e) {}
       el.timeScale = 1;
       // Jump to end state without playing.
-      el.currentTime = open ? (el.duration || 1) : 0;
+      var dur = el.duration || 1;
+      el.currentTime = open ? dur : 0;
       el.pause();
     } catch (e) {}
   }
 
+  function playOnce(el, name, open, onDone) {
+    try {
+      el.animationName = name;
+      el.loop = false;
+      el.autoplay = false;
+      try { el.removeAttribute('loop'); el.removeAttribute('autoplay'); } catch(e) {}
+      var dur = el.duration || 1;
+      if (!dur || !isFinite(dur) || dur <= 0) dur = 1;
+      var from = open ? 0 : dur;
+      var to = open ? dur : 0;
+      var direction = open ? 1 : -1;
+      el.timeScale = 1;
+      el.currentTime = from;
+      var token = (el.__animToken = (el.__animToken || 0) + 1);
+      var finished = false;
+      var finish = function () {
+        if (finished || el.__animToken !== token) return;
+        finished = true;
+        try {
+          if (el.__animTimer) { clearInterval(el.__animTimer); el.__animTimer = null; }
+          el.pause();
+          el.timeScale = 1;
+          el.currentTime = to;
+        } catch (e) {}
+        el.removeEventListener('finished', onFinished);
+        if (onDone) onDone();
+      };
+      var onFinished = function () { finish(); };
+      el.addEventListener('finished', onFinished);
+
+      // Manual stepper: model-viewer only exposes one active animationName and
+      // headless/slow contexts may not advance rAF reliably. Stepping currentTime
+      // is deterministic and guarantees we stop exactly at the end.
+      var start = Date.now();
+      var msTotal = Math.max(250, dur * 1000);
+      if (el.__animTimer) { clearInterval(el.__animTimer); el.__animTimer = null; }
+      // Try native play too (smooth in real browser), but don't depend on it.
+      try { el.play(); } catch (e) {}
+      el.__animTimer = setInterval(function () {
+        if (finished || el.__animToken !== token) { clearInterval(el.__animTimer); el.__animTimer = null; return; }
+        var t = Math.min(1, (Date.now() - start) / msTotal);
+        var v = from + (to - from) * t;
+        try { el.currentTime = v; } catch (e) {}
+        if (t >= 1) finish();
+      }, 32);
+      // Hard safety stop.
+      setTimeout(finish, msTotal + 200);
+    } catch (e) { if (onDone) onDone(); }
+  }
+
   /**
    * Toggles a named animation group (trunk/frunk/doorsLeft/doorsRight/doors/charge).
-   * Plays the clip forward to open, backward to close.
+   * Plays the clip forward to open, backward to close. Only one animationName can
+   * play at a time in model-viewer, so we animate primary clips sequentially and
+   * snap secondary clips (windows/mirrors) to the end state.
    */
   function toggleAnimation(key) {
     var el = element();
@@ -577,20 +632,31 @@
     var st = animState(el);
     var open = !st.open[key];
     st.open[key] = open;
+
+    // Split into primary (doors/hood/trunk/charge body motion) and secondary (windows/mirrors).
+    var primary = [];
+    var secondary = [];
     for (var i = 0; i < names.length; i++) {
-      try {
-        el.animationName = names[i];
-        if (open) {
-          el.timeScale = 1;
-          el.currentTime = 0;
-          el.play();
-        } else {
-          // Play in reverse from the end.
-          el.currentTime = el.duration || 1;
-          el.timeScale = -1;
-          el.play();
-        }
-      } catch (e) {}
+      var n = names[i];
+      if (/Window|Mirror|Sensor|Wiper/i.test(n)) secondary.push(n);
+      else primary.push(n);
+    }
+    if (!primary.length) primary = names.slice();
+    // Snap secondary animations to final state immediately.
+    for (var j = 0; j < secondary.length; j++) setAnimationAtEnd(el, secondary[j], open);
+
+    // Play primary animations sequentially.
+    var idx = 0;
+    var step = function () {
+      if (idx >= primary.length) return;
+      var name = primary[idx++];
+      playOnce(el, name, open, step);
+    };
+    // If we snapped only (no primary distinct), still snap primaries.
+    if (primary.length === 0) {
+      for (var k = 0; k < names.length; k++) setAnimationAtEnd(el, names[k], open);
+    } else {
+      step();
     }
     return { ok: true, open: open, names: names };
   }
@@ -654,6 +720,7 @@
   function bindClickToggle(el) {
     if (el.__wrapClickBound) return;
     el.__wrapClickBound = true;
+    try { el.loop = false; el.removeAttribute('loop'); el.autoplay = false; el.removeAttribute('autoplay'); } catch (e) {}
     var down = null;
     el.addEventListener('pointerdown', function (ev) {
       down = {x: ev.clientX, y: ev.clientY, t: Date.now()};

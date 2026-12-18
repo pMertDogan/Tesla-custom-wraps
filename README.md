@@ -34,12 +34,14 @@ templates.
    and the 3D car side by side (stacked on phones), with every brush stroke,
    text move, undo and layer change painted onto the car within a frame or two
    — no reload, no camera reset.
-7. **Gallery, tags and themes** — the gallery carries 1,550+ wraps: Tesla's own
-   examples auto-tagged by style, 26 generated theme collections (10 football
-   clubs, 8 cities, 8 originals such as Anatolian Kilim and Ottoman Tiles) and
-   wraps published by the community. Filter by collection (FOOTBALL, CITIES,
-   CUSTOM, COMMUNITY), by tag (Galatasaray, İstanbul, Camo, Racing, …), by
-   vehicle and by free-text search.
+7. **Gallery, tags and themes** — the gallery carries 2,950+ wraps: Tesla's own
+   examples auto-tagged by style, 224 generated theme collections per vehicle
+   (150 football themes including crest/emblem variants, 50 cities and 24
+   originals such as Anatolian Kilim and Ottoman Tiles) and wraps published by
+   the community. Cards show the wrap rendered on a 3D car with a small 2D
+   proof-sheet inset. Filter by collection (FOOTBALL, CITIES, CUSTOM,
+   COMMUNITY), by tag (Galatasaray, İstanbul, Camo, Racing, …), by vehicle and
+   by free-text search.
 8. **Publish and share** — PUBLISH in the studio app bar uploads the current
    wrap as a Tesla-ready PNG to the community gallery (`server/galleryd`, a
    small Go service behind nginx's `/api/`). Each published wrap gets a
@@ -197,26 +199,24 @@ The gallery mixes three sources into one tagged catalogue:
 - **Tesla's examples** — every `<vehicle>/example/*.png`, auto-tagged from the
   file name by `DesignTags.forPreset` (`Camo_Blue` → Camo, Blue; `Sakura` →
   Nature, Floral, Pink; …).
-- **Theme collections** — 108 designs painted for every vehicle by
-  `tool/generate_theme_wraps.py` into `<vehicle>/theme/<id>.png`
-  (1,296 atlases, palette-quantised to ~25 KB each):
-  50 football clubs (Galatasaray, Fenerbahçe, Beşiktaş, Trabzonspor,
-  Başakşehir, Real Madrid, Barcelona, Liverpool, Bayern, Juventus plus
-  Samsunspor, Konyaspor, Manchester City, Manchester United, Arsenal, Chelsea,
-  PSG, Inter, AC Milan, Dortmund, Atlético, Ajax, Benfica, Porto, Boca, River,
-  Flamengo and more), 50 cities (25 Turkish cities including İstanbul, Ankara,
-  İzmir, Antalya, Bursa, Trabzon, Konya, Kayseri, Mardin, Diyarbakır, Edirne,
-  Muğla, Van, Rize, Gaziantep, Adana, Kocaeli, Çanakkale and 25 world cities
-  including Paris, London, Rome, Berlin, Amsterdam, Prague, Lisbon, Athens,
-  Moscow, Dubai, Cairo, Rio, Sydney, Cape Town, Singapore, Hong Kong, Shanghai,
-  Seoul, Bangkok, Mumbai, Los Angeles) and 8 originals (Anatolian Kilim,
-  Ottoman Tiles, Aurora Drift, Sakura Storm, Desert Mirage, Cyber Circuit,
-  Carbon Stealth, Tulip Bloom). The script clips
-  each painting to the vehicle's template alpha, so a theme is a paint-ready
-  atlas. Titles, tags and ids mirror `lib/services/theme_catalog.dart` — keep
-  the two in sync. Re-run the script after editing the palettes:
-  `python3 tool/generate_theme_wraps.py` (parallel, ~50 s) and update the Dart
-  catalogue with `python3 tool/generate_theme_wraps.py --emit-dart`.
+- **Theme collections** — 224 designs for every vehicle by
+  `tool/generate_theme_wraps.py` and `tool/expand_theme_wraps.py` into
+  `<vehicle>/theme/<id>.png` (2,688 atlases): 150 football themes (50 clubs ×
+  base + Crest Hero + Emblem Camo), 50 cities and 24 original studio themes.
+  The crest variants use the bundled club logos in `assets/team_crests/`
+  (`CREDITS.md` lists sources). The scripts clip every painting to the
+  vehicle's template alpha, so a theme is a paint-ready atlas. Titles, tags and
+  ids mirror `lib/services/theme_catalog.dart` — keep the two in sync. Re-run
+  the generator after editing palettes or logos:
+  `python3 tool/generate_theme_wraps.py` and update the Dart catalogue with
+  `python3 tool/generate_theme_wraps.py --emit-dart`.
+- **3D preview cards** — `tool/render_theme_previews.py` rasterises each
+  vehicle's GLB once into a deferred map and composites every theme and Tesla
+  example atlas through it into `<name>-3d.webp` (2,945 previews). `WrapTile`
+  shows the wrapped car as the main card image with a small 2D proof sheet
+  inset, while the studio keeps both the 2D design canvas and the live 3D tab.
+  Run `python3 tool/render_theme_previews.py --force` after adding atlases;
+  `test/theme_preview_test.dart` checks every preview exists.
 - **Community wraps** — published from the studio and stored by the small Go
   service in `server/galleryd/`.
 
@@ -652,7 +652,7 @@ lib/
     ai_service.dart             real provider calls
     community_service.dart      community gallery API client
     design_tags.dart            tag labels, slugify, preset auto-tagging
-    theme_catalog.dart          the 108 football / city / original themes
+    theme_catalog.dart          the 224 football / city / original themes
     share_service.dart          navigator.share + clipboard (web + stub)
     glb_texture_patch.dart      writes a wrap texture into a GLB
     wrap_texture.dart           atlas to preview texture, gaps filled
@@ -672,10 +672,11 @@ lib/
   widgets/
     settings_dialog.dart        provider configuration
     layer_canvas.dart           editable 2D preview (draw, drag layers)
-    wrap_tile.dart              ready-made wrap card used by home, gallery and picker
+    wrap_tile.dart              ready-made wrap card (3D car preview + 2D sheet inset)
 .github/workflows/            CI and GitHub Pages deployment
 server/galleryd/main.go       community gallery API (Go, stdlib only)
-tool/generate_theme_wraps.py  paints the 108 theme collections for every vehicle
+tool/generate_theme_wraps.py  paints the 224 theme collections for every vehicle
+tool/render_theme_previews.py renders 3D car thumbnails for every wrap atlas
 deploy/nginx.conf             static hosting config for the Docker image
 Dockerfile                    release image, built on the stable Flutter SDK
 ```
@@ -701,6 +702,7 @@ and preserved proportions.
 | `tool/strip_stage.py` | removes the ground shadow, light beams and projection planes from the viewer GLBs |
 | `tool/post_build_web.py` | after a web build: content-addressed font URLs in `FontManifest.json` (cache-safe MIME fix) and cache-busted `flutter_bootstrap.js` / `main.dart.js` entry points |
 | `tool/bake_wrap_uvs.py` | preserves the Tesla `TEXCOORD_1` panel atlas; fills only painted primitives missing it (standard library only) |
+| `tool/render_theme_previews.py` | renders the 3D car thumbnails (`<name>-3d.webp`) for every theme and example atlas |
 | `tool/render_uv_check.py` | software render of a model's paint through a texture, for checking UVs without a browser (needs NumPy) |
 
 ## Roadmap

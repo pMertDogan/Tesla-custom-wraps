@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme.dart';
 import '../models/tesla_model.dart';
 import '../models/wrap_design.dart';
+import '../services/asset_paths.dart';
 import '../services/vehicle_service.dart';
 import '../widgets/wrap_tile.dart';
 import 'gallery_page.dart';
@@ -623,7 +624,7 @@ class _HomePageState extends State<HomePage> {
                       crossAxisCount: columns,
                       crossAxisSpacing: 16,
                       mainAxisSpacing: 16,
-                      childAspectRatio: 0.95,
+                      childAspectRatio: 1.05,
                     ),
                     itemCount: presets.length,
                     itemBuilder: (context, index) => _buildGalleryTile(
@@ -692,6 +693,7 @@ class _HomePageState extends State<HomePage> {
   ) {
     return WrapTile(
       assetPath: preset.path,
+      previewPath: previewAssetPath(preset.path),
       label: preset.label,
       vehicleName: preset.vehicle.name,
       onTap: () => _openPreset(context, preset.vehicle, preset.path),

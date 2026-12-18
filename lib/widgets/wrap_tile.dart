@@ -15,6 +15,10 @@ class WrapTile extends StatelessWidget {
   /// [imageProvider] is set.
   final String? assetPath;
 
+  /// Rendered 3D preview of the wrap on the car, when available. The 2D atlas
+  /// stays visible as a small proof-sheet thumbnail in the corner.
+  final String? previewPath;
+
   /// Image source; defaults to the asset at [assetPath]. Community wraps pass
   /// a `NetworkImage` here.
   final ImageProvider? imageProvider;
@@ -59,6 +63,7 @@ class WrapTile extends StatelessWidget {
   const WrapTile({
     super.key,
     this.assetPath,
+    this.previewPath,
     this.imageProvider,
     required this.label,
     required this.vehicleName,
@@ -113,7 +118,11 @@ class WrapTile extends StatelessWidget {
                 borderRadius: BorderRadius.circular(13),
                 child: Column(
                   children: [
-                    Expanded(child: _sheet(provider)),
+                    Expanded(
+                      child: previewPath == null
+                          ? _sheet(provider)
+                          : _previewSheet(previewPath!, provider, dense),
+                    ),
                     Container(
                       height: plateHeight,
                       padding: EdgeInsets.fromLTRB(
@@ -250,6 +259,78 @@ class WrapTile extends StatelessWidget {
         .toList();
     if (specific.isNotEmpty) return specific.take(1).toList();
     return tags.take(1).toList();
+  }
+
+  /// The rendered 3D car with the wrap applied. The 2D atlas stays available
+  /// as a small proof-sheet inset in the corner, so the card reads as a real
+  /// wrap on the car without losing the flat template.
+  Widget _previewSheet(String preview, ImageProvider provider, bool dense) {
+    final badge = dense ? 38.0 : 50.0;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const ColoredBox(color: Color(0xFF12161E)),
+        Image.asset(
+          preview,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.medium,
+          gaplessPlayback: true,
+          errorBuilder: (context, error, stackTrace) => _sheet(provider),
+        ),
+        Positioned(
+          left: dense ? 6 : 8,
+          top: dense ? 6 : 8,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+            decoration: BoxDecoration(
+              color: Colors.black.withAlpha(120),
+              borderRadius: BorderRadius.circular(5),
+              border: Border.all(color: Colors.white24),
+            ),
+            child: const Text(
+              '3D',
+              style: TextStyle(
+                color: Colors.white70,
+                fontSize: 8,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.8,
+                height: 1,
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          right: dense ? 6 : 8,
+          top: dense ? 6 : 8,
+          child: Tooltip(
+            message: '2D wrap sheet',
+            child: Container(
+              width: badge,
+              height: badge,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFFF0F2F5), Color(0xFFDCE0E6)],
+                ),
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(color: Colors.white38),
+                boxShadow: const [
+                  BoxShadow(color: Colors.black38, blurRadius: 4, offset: Offset(0, 1)),
+                ],
+              ),
+              child: Image(
+                image: ResizeImage(provider, width: 140, allowUpscaling: false),
+                fit: BoxFit.contain,
+                filterQuality: FilterQuality.medium,
+                gaplessPlayback: true,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   /// The light proof-sheet backdrop with the atlas laid on it.

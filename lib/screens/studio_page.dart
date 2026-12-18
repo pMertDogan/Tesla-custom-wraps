@@ -11,6 +11,7 @@ import '../models/tesla_model.dart';
 import '../models/wrap_design.dart';
 import '../models/wrap_layer.dart';
 import '../services/ai_service.dart';
+import '../services/asset_paths.dart';
 import '../services/community_service.dart';
 import '../services/design_tags.dart';
 import '../services/export_service.dart';
@@ -1196,7 +1197,7 @@ class _StudioPageState extends State<StudioPage> {
                           maxCrossAxisExtent: 190,
                           mainAxisSpacing: 12,
                           crossAxisSpacing: 12,
-                          childAspectRatio: 0.9,
+                          childAspectRatio: 1.0,
                         ),
                     itemCount: vehicle.exampleWraps.length,
                     itemBuilder: (context, index) {
@@ -1208,6 +1209,7 @@ class _StudioPageState extends State<StudioPage> {
                           .replaceAll('_', ' ');
                       return WrapTile(
                         assetPath: path,
+                        previewPath: previewAssetPath(path),
                         label: label,
                         vehicleName: vehicle.name,
                         dense: true,
