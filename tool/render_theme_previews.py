@@ -175,7 +175,7 @@ def material_style(name, material):
     if ('wheel' in lower or 'rim' in lower or 'machina' in lower
             or 'wishbone' in lower or 'gemini' in lower or 'arachnid' in lower
             or 'cyberstream' in lower or 'costdown' in lower):
-        return 'flat', (0.64, 0.66, 0.70)
+        return 'flat', (0.48, 0.50, 0.54)
     if 'light' in lower or 'lamp' in lower or 'led' in lower:
         return 'flat', (0.88, 0.88, 0.86)
     if ('chrome' in lower or 'silver' in lower or 'alumin' in lower
@@ -256,6 +256,7 @@ def build_primitives(doc, blob):
                     'indices': idx,
                     'kind': kind,
                     'rgb': rgb,
+                    'name': name,
                 })
         for child in node.get('children', []):
             walk(child, world)
@@ -286,6 +287,7 @@ def rasterize(prims):
     uv_map = np.zeros((height, width, 2), dtype=np.float32)
     shade = np.zeros((height, width), dtype=np.float32)
     spec = np.zeros((height, width), dtype=np.float32)
+    rim = np.zeros((height, width), dtype=np.float32)
     color = np.zeros((height, width, 3), dtype=np.float32)
     coverage = np.zeros((height, width), dtype=bool)
 
@@ -346,10 +348,13 @@ def rasterize(prims):
                 lambert = np.clip(n @ light_dir, 0.0, 1.0)
                 specular = np.power(np.clip(n @ half_dir, 0.0, 1.0), 28.0)
                 sh = (0.58 + 0.42 * lambert).astype(np.float32)
-                sp = (0.34 * specular).astype(np.float32)
+                sp = (0.26 * specular).astype(np.float32)
+                ndotv = np.abs(np.sum(n * EYE_DIR, axis=-1))
+                rl = np.power(np.clip(1.0 - ndotv, 0.0, 1.0), 2.4).astype(np.float32)
             else:
                 sh = np.full_like(w0, 0.72, dtype=np.float32)
                 sp = np.zeros_like(w0, dtype=np.float32)
+                rl = np.zeros_like(w0, dtype=np.float32)
 
             if is_paint and uv is not None:
                 u = w0 * uv[tri[0], 0] + w1 * uv[tri[1], 0] + w2 * uv[tri[2], 0]
@@ -362,18 +367,19 @@ def rasterize(prims):
 
             shade[tmin_y:tmax_y, tmin_x:tmax_x][visible] = sh[visible]
             spec[tmin_y:tmax_y, tmin_x:tmax_x][visible] = sp[visible]
+            rim[tmin_y:tmax_y, tmin_x:tmax_x][visible] = rl[visible]
             coverage[tmin_y:tmax_y, tmin_x:tmax_x] |= visible
             zbuf[tmin_y:tmax_y, tmin_x:tmax_x][visible] = tri_depth[visible]
 
     return {
         'coverage': coverage, 'paint': paint, 'uv': uv_map, 'shade': shade,
-        'spec': spec, 'color': color, 'width': width, 'height': height,
+        'spec': spec, 'rim': rim, 'color': color, 'width': width, 'height': height,
         'scale': scale, 'mid_x': mid_x, 'mid_y': mid_y, 'cx': cx, 'cy': cy,
         'bottom_y': max_y,
     }
 
 
-BG = (18, 22, 30)  # keep in sync with WrapTile's 3D stage colour
+BG = (26, 32, 44)  # keep in sync with WrapTile's 3D stage colour
 
 
 def make_background(map_data):
@@ -383,8 +389,8 @@ def make_background(map_data):
     yy, xx = np.mgrid[0:RENDER_H, 0:RENDER_W].astype(np.float32)
     gx = (xx - RENDER_W * 0.50) / (RENDER_W * 0.46)
     gy = (yy - RENDER_H * 0.42) / (RENDER_H * 0.42)
-    glow = np.clip(1.0 - np.sqrt(gx * gx + gy * gy), 0.0, 1.0) ** 2
-    bg += glow[..., None] * np.array([16, 21, 30], dtype=np.float32)
+    glow = np.clip(1.0 - np.sqrt(gx * gx + gy * gy), 0.0, 1.0) ** 1.6
+    bg += glow[..., None] * np.array([92, 114, 144], dtype=np.float32)
     img = Image.fromarray(np.clip(bg, 0, 255).astype(np.uint8))
     ys, xs = np.where(map_data['coverage'])
     if len(xs):
@@ -430,11 +436,14 @@ def sample_theme(map_data, texture_path):
     out = np.zeros((RENDER_H, RENDER_W, 3), dtype=np.float32)
     sh = map_data['shade'][..., None]
     sp = map_data['spec'][..., None]
-    out[coarse] = (map_data['color'][coarse] * sh[coarse] + sp[coarse])
+    rim = map_data['rim']
+    out[coarse] = (map_data['color'][coarse] * sh[coarse] + sp[coarse]
+                   + rim[coarse][:, None] * np.array([0.10, 0.13, 0.18], dtype=np.float32))
     uv = map_data['uv'][paint]
     rgba = _sample_bilinear(tex, uv)
     samples = rgba[:, :3] * rgba[:, 3:4] + np.array([0.075, 0.08, 0.09], dtype=np.float32) * (1 - rgba[:, 3:4])
-    out[paint] = samples * sh[paint] + sp[paint]
+    out[paint] = (samples * sh[paint] + sp[paint]
+                  + rim[paint][:, None] * np.array([0.30, 0.36, 0.46], dtype=np.float32))
     out = np.clip(out, 0.0, 1.0)
     return np.clip(out * 255.0, 0, 255).astype(np.uint8)
 

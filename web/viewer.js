@@ -413,11 +413,13 @@
     // Remember which materials got the wrap texture so live edits can swap
     // the image without reloading the model.
     el.__wrapMaterialNames = wrapMaterialNames(bytes);
+    if (el.__wrapAnim) el.__wrapAnim.cache = {};
     resetLive();
     if (!el.__wrapLoadHooked) {
       el.__wrapLoadHooked = true;
       bindClickToggle(el);
       el.addEventListener('load', function () {
+        restoreAnimations(el);
         if (live.pending && live.baseReady && !live.busy) {
           pumpLive();
         }
@@ -479,6 +481,7 @@
     var el = element();
     if (!el) return false;
     setAutoRotate(false);
+    resetAnimations();
     return setView('three-quarter');
   }
 
@@ -524,9 +527,14 @@
             'LFDoorMirrorAnimation', 'RFDoorMirrorAnimation']
   };
 
-  // Per-element animation open/close state.
+  // Per-element animation state. State is kept per group (not per clip) so
+  // trunk, hood, doors and charge port can be open at the same time: each
+  // group remembers its own target and progress instead of resetting when
+  // another group is selected.
   function animState(el) {
-    if (!el.__wrapAnim) el.__wrapAnim = {open: {}};
+    if (!el.__wrapAnim) el.__wrapAnim = { groups: {}, cache: {} };
+    if (!el.__wrapAnim.groups) el.__wrapAnim.groups = {};
+    if (!el.__wrapAnim.cache) el.__wrapAnim.cache = {};
     return el.__wrapAnim;
   }
 
@@ -545,84 +553,241 @@
     for (var i = 0; i < wanted.length; i++) {
       if (hasAnim(el, wanted[i])) out.push(wanted[i]);
     }
-    // Model X falcon doors use split/complete names.
+    // Model X falcon doors ship both a combined clip and split Top/Bottom
+    // clips targeting the same nodes. Use the combined clip when present so
+    // the two sets never fight over the same transforms.
     if (key === 'doorsLeft' || key === 'doors') {
-      ['LRDoorAnimationComplete','LRDoorAnimationTop','LRDoorAnimationBottom','LRDoorSensorAnimation'].forEach(function(n){ if (hasAnim(el,n) && out.indexOf(n)<0) out.push(n); });
+      if (hasAnim(el, 'LRDoorAnimationComplete')) {
+        if (out.indexOf('LRDoorAnimationComplete') < 0) out.push('LRDoorAnimationComplete');
+        if (out.indexOf('LRDoorSensorAnimation') < 0 && hasAnim(el, 'LRDoorSensorAnimation')) out.push('LRDoorSensorAnimation');
+      } else {
+        ['LRDoorAnimationTop', 'LRDoorAnimationBottom', 'LRDoorSensorAnimation'].forEach(function (n) {
+          if (hasAnim(el, n) && out.indexOf(n) < 0) out.push(n);
+        });
+      }
     }
     if (key === 'doorsRight' || key === 'doors') {
-      ['RRDoorAnimationComplete','RRDoorAnimationTop','RRDoorAnimationBottom','RRDoorSensorAnimation'].forEach(function(n){ if (hasAnim(el,n) && out.indexOf(n)<0) out.push(n); });
+      if (hasAnim(el, 'RRDoorAnimationComplete')) {
+        if (out.indexOf('RRDoorAnimationComplete') < 0) out.push('RRDoorAnimationComplete');
+        if (out.indexOf('RRDoorSensorAnimation') < 0 && hasAnim(el, 'RRDoorSensorAnimation')) out.push('RRDoorSensorAnimation');
+      } else {
+        ['RRDoorAnimationTop', 'RRDoorAnimationBottom', 'RRDoorSensorAnimation'].forEach(function (n) {
+          if (hasAnim(el, n) && out.indexOf(n) < 0) out.push(n);
+        });
+      }
     }
     return out;
   }
 
-  function setAnimationAtEnd(el, name, open) {
-    try {
-      el.animationName = name;
-      el.loop = false;
-      try { el.removeAttribute('loop'); } catch(e) {}
-      el.timeScale = 1;
-      // Jump to end state without playing.
-      var dur = el.duration || 1;
-      el.currentTime = open ? dur : 0;
-      el.pause();
-    } catch (e) {}
+  /**
+   * Finds model-viewer's internal Three scene.
+   *
+   * model-viewer keeps it behind a private symbol. We only use it to evaluate
+   * the GLB's animation tracks directly: its public animationName API allows
+   * one clip at a time, which made a second part close the first one.
+   */
+  function viewerScene(el) {
+    if (!el) return null;
+    if (el.__wrapScene) return el.__wrapScene;
+    var symbols = Object.getOwnPropertySymbols(el);
+    for (var i = 0; i < symbols.length; i++) {
+      var value;
+      try { value = el[symbols[i]]; } catch (e) { continue; }
+      if (value && value.isObject3D && Array.isArray(value.mixers) && value.animations) {
+        el.__wrapScene = value;
+        return value;
+      }
+    }
+    return null;
   }
 
-  function playOnce(el, name, open, onDone) {
-    try {
-      el.animationName = name;
-      el.loop = false;
-      el.autoplay = false;
-      try { el.removeAttribute('loop'); el.removeAttribute('autoplay'); } catch(e) {}
-      var dur = el.duration || 1;
-      if (!dur || !isFinite(dur) || dur <= 0) dur = 1;
-      var from = open ? 0 : dur;
-      var to = open ? dur : 0;
-      var direction = open ? 1 : -1;
-      el.timeScale = 1;
-      el.currentTime = from;
-      var token = (el.__animToken = (el.__animToken || 0) + 1);
-      var finished = false;
-      var finish = function () {
-        if (finished || el.__animToken !== token) return;
-        finished = true;
-        try {
-          if (el.__animTimer) { clearInterval(el.__animTimer); el.__animTimer = null; }
-          el.pause();
-          el.timeScale = 1;
-          el.currentTime = to;
-        } catch (e) {}
-        el.removeEventListener('finished', onFinished);
-        if (onDone) onDone();
-      };
-      var onFinished = function () { finish(); };
-      el.addEventListener('finished', onFinished);
+  /** Builds (and caches) the track list and duration of one animation group. */
+  function groupData(el, key) {
+    var st = animState(el);
+    if (st.cache[key]) return st.cache[key];
+    var names = pickNames(el, key);
+    var scene = viewerScene(el);
+    var entries = [];
+    var seen = {};
+    var duration = 0;
+    if (scene && scene.animations) {
+      var byName = {};
+      for (var c = 0; c < scene.animations.length; c++) {
+        byName[scene.animations[c].name] = scene.animations[c];
+      }
+      for (var i = 0; i < names.length; i++) {
+        var clip = byName[names[i]];
+        if (!clip) continue;
+        var clipDur = clip.duration > 0 ? clip.duration : 1.5;
+        if (clipDur > duration) duration = clipDur;
+        var tracks = clip.tracks || [];
+        for (var t = 0; t < tracks.length; t++) {
+          var track = tracks[t];
+          if (seen[track.name]) continue;
+          var dot = track.name.lastIndexOf('.');
+          if (dot <= 0) continue;
+          var nodeName = track.name.slice(0, dot);
+          var prop = track.name.slice(dot + 1);
+          var node = scene.getObjectByName(nodeName);
+          if (!node) continue;
+          var interpolant = null;
+          try { interpolant = track.createInterpolant(); } catch (e) { interpolant = null; }
+          if (!interpolant) continue;
+          seen[track.name] = true;
+          entries.push({
+            node: node,
+            prop: prop,
+            interpolant: interpolant,
+            duration: clipDur
+          });
+        }
+      }
+    }
+    var data = { names: names, entries: entries, duration: duration || 1.5 };
+    st.cache[key] = data;
+    return data;
+  }
 
-      // Manual stepper: model-viewer only exposes one active animationName and
-      // headless/slow contexts may not advance rAF reliably. Stepping currentTime
-      // is deterministic and guarantees we stop exactly at the end.
-      var start = Date.now();
-      var msTotal = Math.max(250, dur * 1000);
-      if (el.__animTimer) { clearInterval(el.__animTimer); el.__animTimer = null; }
-      // Try native play too (smooth in real browser), but don't depend on it.
-      try { el.play(); } catch (e) {}
-      el.__animTimer = setInterval(function () {
-        if (finished || el.__animToken !== token) { clearInterval(el.__animTimer); el.__animTimer = null; return; }
-        var t = Math.min(1, (Date.now() - start) / msTotal);
-        var v = from + (to - from) * t;
-        try { el.currentTime = v; } catch (e) {}
-        if (t >= 1) finish();
-      }, 32);
-      // Hard safety stop.
-      setTimeout(finish, msTotal + 200);
-    } catch (e) { if (onDone) onDone(); }
+  /** Applies one group pose at [progress] in 0..1 directly to the scene nodes. */
+  function applyGroup(el, key, progress) {
+    var data = groupData(el, key);
+    var p = Math.max(0, Math.min(1, progress));
+    for (var i = 0; i < data.entries.length; i++) {
+      var entry = data.entries[i];
+      try {
+        var value = entry.interpolant.evaluate(p * entry.duration);
+        var node = entry.node;
+        if (entry.prop === 'quaternion') {
+          node.quaternion.fromArray(value);
+        } else if (entry.prop === 'position' || entry.prop === 'translation') {
+          node.position.fromArray(value);
+        } else if (entry.prop === 'scale') {
+          node.scale.fromArray(value);
+        } else if (entry.prop === 'rotation') {
+          node.rotation.fromArray(value);
+        }
+      } catch (e) {
+        // A malformed track should not stop the other parts from animating.
+      }
+    }
+  }
+
+  function queueSceneRender(el) {
+    var scene = viewerScene(el);
+    if (scene && scene.queueRender) scene.queueRender();
+  }
+
+  /**
+   * Re-applies remembered group poses after a new GLB is attached (wrap
+   * changes and vehicle reloads reset the scene to its closed bind pose).
+   */
+  function stopAnimTimer(el) {
+    if (el.__wrapAnimRaf) {
+      cancelAnimationFrame(el.__wrapAnimRaf);
+      el.__wrapAnimRaf = 0;
+    }
+    if (el.__wrapAnimTimer) {
+      clearInterval(el.__wrapAnimTimer);
+      el.__wrapAnimTimer = null;
+    }
+  }
+
+  function restoreAnimations(el) {
+    stopAnimTimer(el);
+    var st = el.__wrapAnim;
+    if (!st) return;
+    st.cache = {};
+    // Keep model-viewer's own single-clip mixer paused; this module owns the
+    // pose through the same tracks so multiple parts can stay open together.
+    try { if (el.pause) el.pause(); } catch (e) {}
+    for (var key in st.groups) {
+      if (!Object.prototype.hasOwnProperty.call(st.groups, key)) continue;
+      var g = st.groups[key];
+      g.progress = g.target || 0;
+      g.active = false;
+      applyGroup(el, key, g.progress);
+    }
+    queueSceneRender(el);
+  }
+
+  /** Closes every open part (camera RESET clears the toolbar highlights). */
+  function resetAnimations() {
+    var el = element();
+    if (!el) return false;
+    stopAnimTimer(el);
+    var st = animState(el);
+    for (var key in st.groups) {
+      if (!Object.prototype.hasOwnProperty.call(st.groups, key)) continue;
+      var g = st.groups[key];
+      g.open = false;
+      g.target = 0;
+      g.progress = 0;
+      g.active = false;
+      applyGroup(el, key, 0);
+    }
+    queueSceneRender(el);
+    return true;
+  }
+
+  /** Advances every active group independently, frame by frame. */
+  function startAnimLoop(el) {
+    if (el.__wrapAnimRaf || el.__wrapAnimTimer) return;
+    var clock = function () {
+      return (window.performance && performance.now) ? performance.now() : Date.now();
+    };
+    var last = clock();
+    var step = function () {
+      var st = el.__wrapAnim;
+      if (!st) { stopAnimTimer(el); return; }
+      var t = clock();
+      var dt = (t - last) / 1000;
+      last = t;
+      if (!isFinite(dt) || dt < 0) dt = 0;
+      if (dt > 0.05) dt = 0.05;
+      var active = false;
+      for (var key in st.groups) {
+        if (!Object.prototype.hasOwnProperty.call(st.groups, key)) continue;
+        var g = st.groups[key];
+        if (!g.active) continue;
+        var data = groupData(el, key);
+        var delta = dt / Math.max(0.1, data.duration);
+        if (g.progress < g.target) {
+          g.progress = Math.min(g.target, g.progress + delta);
+        } else if (g.progress > g.target) {
+          g.progress = Math.max(g.target, g.progress - delta);
+        }
+        if (Math.abs(g.progress - g.target) < 1e-4) {
+          g.progress = g.target;
+          g.active = false;
+        } else {
+          active = true;
+        }
+        applyGroup(el, key, g.progress);
+      }
+      queueSceneRender(el);
+      if (active) {
+        if (el.__wrapAnimRaf) {
+          el.__wrapAnimRaf = requestAnimationFrame(step);
+        } else {
+          el.__wrapAnimTimer = setInterval(step, 33);
+        }
+      } else {
+        stopAnimTimer(el);
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      el.__wrapAnimRaf = requestAnimationFrame(step);
+    } else {
+      el.__wrapAnimTimer = setInterval(step, 33);
+    }
   }
 
   /**
    * Toggles a named animation group (trunk/frunk/doorsLeft/doorsRight/doors/charge).
-   * Plays the clip forward to open, backward to close. Only one animationName can
-   * play at a time in model-viewer, so we animate primary clips sequentially and
-   * snap secondary clips (windows/mirrors) to the end state.
+   *
+   * Each group has its own progress, so opening the trunk and then a door
+   * leaves the trunk open; toggling a part mid-flight reverses from its
+   * current position instead of jumping back to 0.
    */
   function toggleAnimation(key) {
     var el = element();
@@ -630,35 +795,23 @@
     var names = pickNames(el, key);
     if (!names.length) return { ok: false, reason: 'missing', names: [] };
     var st = animState(el);
-    var open = !st.open[key];
-    st.open[key] = open;
-
-    // Split into primary (doors/hood/trunk/charge body motion) and secondary (windows/mirrors).
-    var primary = [];
-    var secondary = [];
-    for (var i = 0; i < names.length; i++) {
-      var n = names[i];
-      if (/Window|Mirror|Sensor|Wiper/i.test(n)) secondary.push(n);
-      else primary.push(n);
+    var g = st.groups[key];
+    if (!g) {
+      g = { open: false, target: 0, progress: 0, active: false };
+      st.groups[key] = g;
     }
-    if (!primary.length) primary = names.slice();
-    // Snap secondary animations to final state immediately.
-    for (var j = 0; j < secondary.length; j++) setAnimationAtEnd(el, secondary[j], open);
-
-    // Play primary animations sequentially.
-    var idx = 0;
-    var step = function () {
-      if (idx >= primary.length) return;
-      var name = primary[idx++];
-      playOnce(el, name, open, step);
-    };
-    // If we snapped only (no primary distinct), still snap primaries.
-    if (primary.length === 0) {
-      for (var k = 0; k < names.length; k++) setAnimationAtEnd(el, names[k], open);
+    g.open = !g.open;
+    g.target = g.open ? 1 : 0;
+    if (Math.abs(g.progress - g.target) < 1e-4) {
+      g.progress = g.target;
+      g.active = false;
+      applyGroup(el, key, g.progress);
+      queueSceneRender(el);
     } else {
-      step();
+      g.active = true;
+      startAnimLoop(el);
     }
-    return { ok: true, open: open, names: names };
+    return { ok: true, open: g.open, names: names };
   }
 
   /** Returns animation capability/state for the loaded model. */
@@ -667,10 +820,15 @@
     if (!el || !el.loaded) return { loaded: false, available: [], open: {} };
     var st = animState(el);
     var available = availableNames(el);
+    var open = {};
+    for (var key in st.groups) {
+      if (!Object.prototype.hasOwnProperty.call(st.groups, key)) continue;
+      open[key] = !!st.groups[key].open;
+    }
     return {
       loaded: true,
       available: available,
-      open: st.open || {},
+      open: open,
       can: {
         trunk: pickNames(el, 'trunk').length > 0,
         frunk: pickNames(el, 'frunk').length > 0,
@@ -754,6 +912,7 @@
     resetView: resetView,
     saveImage: saveImage,
     toggleAnimation: toggleAnimation,
+    resetAnimations: resetAnimations,
     animationInfo: animationInfo
   };
 })();

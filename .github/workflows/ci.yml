@@ -60,6 +60,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit $status
 
+      - name: Viewer animation state regression
+        run: node tool/check_viewer_anim.cjs
+
       - name: Unit and widget tests
         if: always()
         run: |

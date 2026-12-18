@@ -269,7 +269,7 @@ class WrapTile extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        const ColoredBox(color: Color(0xFF12161E)),
+        const ColoredBox(color: Color(0xFF1A202C)),
         Image.asset(
           preview,
           fit: BoxFit.contain,

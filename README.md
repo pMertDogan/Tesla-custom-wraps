@@ -703,6 +703,7 @@ and preserved proportions.
 | `tool/post_build_web.py` | after a web build: content-addressed font URLs in `FontManifest.json` (cache-safe MIME fix) and cache-busted `flutter_bootstrap.js` / `main.dart.js` entry points |
 | `tool/bake_wrap_uvs.py` | preserves the Tesla `TEXCOORD_1` panel atlas; fills only painted primitives missing it (standard library only) |
 | `tool/render_theme_previews.py` | renders the 3D car thumbnails (`<name>-3d.webp`) for every theme and example atlas |
+| `tool/check_viewer_anim.cjs` | Node regression test for multi-part 3D animation state (trunk, doors, charge port) |
 | `tool/render_uv_check.py` | software render of a model's paint through a texture, for checking UVs without a browser (needs NumPy) |
 
 ## Roadmap
