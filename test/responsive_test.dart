@@ -47,6 +47,34 @@ void main() {
     expect(find.byTooltip('Settings'), findsOneWidget);
   });
 
+  testWidgets('the studio phone panel can be hidden to enlarge 3D', (
+    tester,
+  ) async {
+    _sizeWindow(tester, const Size(420, 860));
+
+    await tester.pumpWidget(
+      _host(StudioPage(vehicle: VehicleService.getVehicles().first)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('AI DESIGNER'), findsOneWidget);
+    await tester.tap(find.text('HIDE'));
+    await tester.pumpAndSettle();
+    expect(find.text('AI DESIGNER'), findsNothing);
+    expect(find.text('SHOW TOOLS & AI DESIGNER'), findsOneWidget);
+
+    await tester.tap(find.text('SHOW TOOLS & AI DESIGNER'));
+    await tester.pumpAndSettle();
+    expect(find.text('AI DESIGNER'), findsOneWidget);
+
+    // Picking 3D on a portrait phone collapses the panel automatically.
+    await tester.tap(find.text('3D'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('AI DESIGNER'), findsNothing);
+    expect(find.text('SHOW TOOLS & AI DESIGNER'), findsOneWidget);
+  });
+
   testWidgets('the studio fits a landscape phone', (tester) async {
     _sizeWindow(tester, const Size(844, 390));
 

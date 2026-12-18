@@ -142,6 +142,7 @@ class _StudioPageState extends State<StudioPage> {
   double _overlayOpacity = 1;
   double _zoom = 1;
   bool _viewerExpanded = false;
+  bool _mobilePanelCollapsed = false;
   bool _didRestoreInitialDesign = false;
 
   /// Last generation error, shown inline until the next attempt.
@@ -344,6 +345,7 @@ class _StudioPageState extends State<StudioPage> {
         _cameraView = 'three-quarter';
         _autoRotate = false;
         _lastError = null;
+        _mobilePanelCollapsed = _isPortraitPhone(context);
       });
       _notify(
         '${invented == null ? 'Wrap generated' : 'Wrap invented and generated'} '
@@ -465,6 +467,7 @@ class _StudioPageState extends State<StudioPage> {
         _mode = PreviewMode.model3d;
         _cameraView = 'three-quarter';
         _autoRotate = false;
+        _mobilePanelCollapsed = _isPortraitPhone(context);
       });
       _notify(
         'Preset "$label" loaded. Preview it on the car, tweak it, or export it.',
@@ -1385,6 +1388,27 @@ class _StudioPageState extends State<StudioPage> {
     resetVehicleViewer();
   }
 
+  /// Portrait phones get the stacked layout; only there does the bottom
+  /// designer panel collapse into a slim handle so the 3D car can use the
+  /// whole screen.
+  bool _isPortraitPhone(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return size.width < 700 && size.height >= size.width;
+  }
+
+  void _selectMode(PreviewMode mode) {
+    setState(() {
+      _mode = mode;
+      if (mode == PreviewMode.model3d) _drawing = false;
+      // The full-screen layout has no sidebar to switch modes from;
+      // picking 2D brings the designer back.
+      if (mode == PreviewMode.design) _viewerExpanded = false;
+      if (_isPortraitPhone(context)) {
+        _mobilePanelCollapsed = mode != PreviewMode.design;
+      }
+    });
+  }
+
   void _togglePart(String key, String label) {
     final res = toggleVehicleViewerAnimation(key);
     final ok = res?['ok'] == true;
@@ -1410,6 +1434,7 @@ class _StudioPageState extends State<StudioPage> {
       if (_viewerExpanded) {
         _mode = PreviewMode.model3d;
         _drawing = false;
+        if (_isPortraitPhone(context)) _mobilePanelCollapsed = true;
       }
     });
   }
@@ -1614,11 +1639,14 @@ class _StudioPageState extends State<StudioPage> {
                   return Column(
                     children: [
                       Expanded(child: _buildPreviewArea(context, state)),
-                      _buildToolStrip(horizontal: true),
-                      SizedBox(
-                        height: designerHeight,
-                        child: _buildSidebar(state, width: double.infinity),
-                      ),
+                      _buildMobilePanelBar(),
+                      if (!_mobilePanelCollapsed) ...[
+                        _buildToolStrip(horizontal: true),
+                        SizedBox(
+                          height: designerHeight,
+                          child: _buildSidebar(state, width: double.infinity),
+                        ),
+                      ],
                     ],
                   );
                 }
@@ -1973,6 +2001,69 @@ class _StudioPageState extends State<StudioPage> {
       return 'Draws a flat pattern; the panel mask places it on the car.';
     }
     return 'Sends the UV template as a reference image.';
+  }
+
+  /// Slim handle that lets a phone user hide the whole bottom designer panel
+  /// (AI controls, template facts and the draw/text/logo strip) to give the
+  /// 3D preview the screen. Tapping it again brings the panel back.
+  Widget _buildMobilePanelBar() {
+    final collapsed = _mobilePanelCollapsed;
+    return Semantics(
+      label: collapsed
+          ? 'Show tools and AI designer'
+          : 'Hide tools and AI designer',
+      button: true,
+      container: true,
+      excludeSemantics: true,
+      child: Material(
+        color: StudioColors.surface,
+        child: InkWell(
+          onTap: () => setState(() => _mobilePanelCollapsed = !collapsed),
+          child: Container(
+            height: 42,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: const BoxDecoration(
+              border: Border(top: BorderSide(color: Colors.white10)),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  collapsed
+                      ? Icons.keyboard_arrow_up
+                      : Icons.keyboard_arrow_down,
+                  size: 20,
+                  color: Colors.white70,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    collapsed
+                        ? 'SHOW TOOLS & AI DESIGNER'
+                        : 'TOOLS & AI DESIGNER',
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                ),
+                if (!collapsed)
+                  const Text(
+                    'HIDE',
+                    style: TextStyle(
+                      color: Colors.white38,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildTemplateInfo() {
@@ -2506,9 +2597,11 @@ class _StudioPageState extends State<StudioPage> {
           // On phones the stacked split view needs every pixel for the two
           // stages, so the 3D toolbar is left out there (camera controls come
           // back in the full 3D tab).
-          final splitCompact =
-              _mode == PreviewMode.split &&
-              MediaQuery.sizeOf(context).width < 700;
+          final phoneWidth = MediaQuery.sizeOf(context).width < 700;
+          final splitCompact = _mode == PreviewMode.split && phoneWidth;
+          // On a portrait phone the history thumbnails would steal a large
+          // slice of the 3D stage; the 2D tab still carries them.
+          final hideHistoryOnPhone = phoneWidth && _mode == PreviewMode.model3d;
 
           return Column(
             children: [
@@ -2517,7 +2610,10 @@ class _StudioPageState extends State<StudioPage> {
               // Full screen is for looking at the car: the history strip
               // would sit on top of the enlarged stage as a stray thumbnail.
               // The live split view needs that height for its two stages.
-              if (!cramped && !_viewerExpanded && _mode != PreviewMode.split)
+              if (!cramped &&
+                  !_viewerExpanded &&
+                  _mode != PreviewMode.split &&
+                  !hideHistoryOnPhone)
                 _buildHistoryStrip(state),
               if (!cramped && !splitCompact)
                 is3d ? _build3dToolbar() : _buildViewportControls(),
@@ -2933,15 +3029,7 @@ class _StudioPageState extends State<StudioPage> {
       child: ChoiceChip(
         label: Text(label),
         selected: selected,
-        onSelected: (_) {
-          setState(() {
-            _mode = mode;
-            if (mode == PreviewMode.model3d) _drawing = false;
-            // The full-screen layout has no sidebar to switch modes from;
-            // picking 2D brings the designer back.
-            if (mode == PreviewMode.design) _viewerExpanded = false;
-          });
-        },
+        onSelected: (_) => _selectMode(mode),
         labelStyle: TextStyle(
           color: selected ? Colors.black : Colors.white70,
           fontSize: 11,
@@ -3262,7 +3350,9 @@ class _StudioPageState extends State<StudioPage> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
-                color: open ? StudioColors.aiAccent : Colors.white.withAlpha(12),
+                color: open
+                    ? StudioColors.aiAccent
+                    : Colors.white.withAlpha(12),
                 borderRadius: BorderRadius.circular(7),
                 border: Border.all(
                   color: open ? StudioColors.aiAccent : Colors.white24,
