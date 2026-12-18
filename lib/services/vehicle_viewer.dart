@@ -148,6 +148,9 @@ class VehicleViewer extends StatelessWidget {
   /// Height the viewer takes.
   final double? height;
 
+  /// Animation groups that should stay open after a model reload.
+  final Set<String> openParts;
+
   /// Creates the viewer.
   const VehicleViewer({
     super.key,
@@ -155,6 +158,7 @@ class VehicleViewer extends StatelessWidget {
     required this.modelBytes,
     this.loadFailed = false,
     this.height,
+    this.openParts = const <String>{},
   });
 
   @override
@@ -179,7 +183,11 @@ class VehicleViewer extends StatelessWidget {
       );
     }
 
-    return buildModelViewer(modelBytes: bytes, height: height);
+    return buildModelViewer(
+      modelBytes: bytes,
+      height: height,
+      openParts: openParts,
+    );
   }
 }
 

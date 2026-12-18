@@ -2948,6 +2948,7 @@ class _StudioPageState extends State<StudioPage> {
           ? null
           : (_rawArtwork[design.id] ?? design.bytes),
       layers: List<WrapLayer>.of(_layers),
+      openParts: Set<String>.of(_openParts),
     );
 
     return Stack(
@@ -3479,6 +3480,7 @@ class _VehicleSceneView extends StatefulWidget {
     required this.vehicle,
     this.baseArtwork,
     this.layers = const <WrapLayer>[],
+    this.openParts = const <String>{},
   });
 
   final TeslaModel vehicle;
@@ -3488,6 +3490,9 @@ class _VehicleSceneView extends StatefulWidget {
 
   /// Layer stack to bake into the texture.
   final List<WrapLayer> layers;
+
+  /// Open 3D parts to restore when a new design reloads the viewer.
+  final Set<String> openParts;
 
   @override
   State<_VehicleSceneView> createState() => _VehicleSceneViewState();
@@ -3519,7 +3524,11 @@ class _VehicleSceneViewState extends State<_VehicleSceneView> {
   @override
   Widget build(BuildContext context) {
     if (!has3dViewer) {
-      return VehicleViewer(vehicle: widget.vehicle, modelBytes: null);
+      return VehicleViewer(
+        vehicle: widget.vehicle,
+        modelBytes: null,
+        openParts: widget.openParts,
+      );
     }
 
     return FutureBuilder<Uint8List?>(
@@ -3547,9 +3556,14 @@ class _VehicleSceneViewState extends State<_VehicleSceneView> {
             vehicle: widget.vehicle,
             modelBytes: null,
             loadFailed: true,
+            openParts: widget.openParts,
           );
         }
-        return VehicleViewer(vehicle: widget.vehicle, modelBytes: bytes);
+        return VehicleViewer(
+          vehicle: widget.vehicle,
+          modelBytes: bytes,
+          openParts: widget.openParts,
+        );
       },
     );
   }

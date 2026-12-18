@@ -440,7 +440,8 @@
    * @param {Uint8Array} bytes the patched GLB
    * @param {string} background CSS colour for the stage
    */
-  function attach(el, bytes, background) {
+  function attach(el, bytes, background, openKeys) {
+    el.__wrapOpenKeys = Array.isArray(openKeys) ? openKeys.slice() : [];
     var blob = new Blob([bytes], { type: 'model/gltf-binary' });
     var url = URL.createObjectURL(blob);
 
@@ -587,6 +588,11 @@
     for (var i = 0; i < wanted.length; i++) {
       if (hasAnim(el, wanted[i])) out.push(wanted[i]);
     }
+    // Model S/X ship a corrupt-looking ChargeportGlobalAnimation alongside
+    // the working local clip; prefer the local clip when present.
+    if (key === 'charge' && out.indexOf('ChargeportAnimation') >= 0) {
+      out = out.filter(function (n) { return n !== 'ChargeportGlobalAnimation'; });
+    }
     // Model X falcon doors ship both a combined clip and split Top/Bottom
     // clips targeting the same nodes. Use the combined clip when present so
     // the two sets never fight over the same transforms.
@@ -635,6 +641,62 @@
     return null;
   }
 
+  /** The node whose charge-port door can be animated directly if the model
+   *  ships no usable charge clip (Cybertruck, 2020-2024 Model Y). */
+  function chargeCapNode(el) {
+    var scene = viewerScene(el);
+    if (!scene || !scene.getObjectByName) return null;
+    return scene.getObjectByName('Charge_Cap_Spatial') || null;
+  }
+
+  /**
+   * Synthesises a charge-door rotation for models whose source data has no
+   * usable charge clip (Cybertruck has none at all; Model Y 2020-2024 ships a
+   * mislabelled clip that targets the rear-right window instead).
+   *
+   * Model 3/Y charge caps hinge around local X; the Cybertruck flap hinges
+   * vertically around local Y. Both swing ~85 degrees outward.
+   */
+  function syntheticChargeEntry(scene, node) {
+    var q = node.quaternion;
+    var rest = node.__wrapRestQuat;
+    if (!rest && q && q.toArray) {
+      rest = q.toArray();
+      node.__wrapRestQuat = rest.slice();
+    }
+    if (!rest) {
+      rest = [
+        (q && q.x) || 0, (q && q.y) || 0, (q && q.z) || 0,
+        q && q.w != null ? q.w : 1,
+      ];
+      node.__wrapRestQuat = rest.slice();
+    }
+    var cybertruck = !!(scene.getObjectByName && scene.getObjectByName('Cybertruck'));
+    var axis = cybertruck ? [0, 1, 0] : [1, 0, 0];
+    var angle = 85 * Math.PI / 180;
+    var duration = 1.2;
+    return {
+      node: node,
+      prop: 'quaternion',
+      duration: duration,
+      interpolant: {
+        evaluate: function (t) {
+          var p = Math.max(0, Math.min(1, t / duration));
+          var a = angle * p;
+          var s = Math.sin(a / 2);
+          var c = Math.cos(a / 2);
+          var x = rest[0], y = rest[1], z = rest[2], w = rest[3];
+          return [
+            w * axis[0] * s + x * c + y * axis[2] * s - z * axis[1] * s,
+            w * axis[1] * s - x * axis[2] * s + y * c + z * axis[0] * s,
+            w * axis[2] * s + x * axis[1] * s - y * axis[0] * s + z * c,
+            w * c - x * axis[0] * s - y * axis[1] * s - z * axis[2] * s,
+          ];
+        },
+      },
+    };
+  }
+
   /** Builds (and caches) the track list and duration of one animation group. */
   function groupData(el, key) {
     var st = animState(el);
@@ -653,7 +715,6 @@
         var clip = byName[names[i]];
         if (!clip) continue;
         var clipDur = clip.duration > 0 ? clip.duration : 1.5;
-        if (clipDur > duration) duration = clipDur;
         var tracks = clip.tracks || [];
         for (var t = 0; t < tracks.length; t++) {
           var track = tracks[t];
@@ -661,13 +722,22 @@
           var dot = track.name.lastIndexOf('.');
           if (dot <= 0) continue;
           var nodeName = track.name.slice(0, dot);
+          // A few official models mislabel unrelated clips as
+          // ChargeportAnimation (Model Y 2020-2024 targets the rear-right
+          // window). Only charge/cap/port nodes may drive the charge group.
+          if (key === 'charge' && !/charge/i.test(nodeName)) continue;
           var prop = track.name.slice(dot + 1);
           var node = scene.getObjectByName(nodeName);
           if (!node) continue;
+          // Single-keyframe tracks don't animate; some models ship broken
+          // 1-key constant pose tracks (e.g. Y-Long charge spatial) that
+          // would pin the node to a wrong orientation.
+          if (!track.times || track.times.length < 2) continue;
           var interpolant = null;
           try { interpolant = track.createInterpolant(); } catch (e) { interpolant = null; }
           if (!interpolant) continue;
           seen[track.name] = true;
+          if (clipDur > duration) duration = clipDur;
           entries.push({
             node: node,
             prop: prop,
@@ -675,6 +745,14 @@
             duration: clipDur
           });
         }
+      }
+    }
+    if (key === 'charge' && entries.length === 0 && scene) {
+      var cap = chargeCapNode(el);
+      if (cap) {
+        var synthetic = syntheticChargeEntry(scene, cap);
+        entries.push(synthetic);
+        if (synthetic.duration > duration) duration = synthetic.duration;
       }
     }
     var data = { names: names, entries: entries, duration: duration || 1.5 };
@@ -728,18 +806,47 @@
 
   function restoreAnimations(el) {
     stopAnimTimer(el);
-    var st = el.__wrapAnim;
-    if (!st) return;
+    var st = animState(el);
     st.cache = {};
+    var wanted = Array.isArray(el.__wrapOpenKeys) ? el.__wrapOpenKeys : [];
     // Keep model-viewer's own single-clip mixer paused; this module owns the
     // pose through the same tracks so multiple parts can stay open together.
     try { if (el.pause) el.pause(); } catch (e) {}
+    // Capture rest quaternions for charge-cap nodes before any restore pose
+    // is applied, so synthetic fallback never bakes an open pose as "rest".
+    var cap = chargeCapNode(el);
+    if (cap && cap.quaternion && cap.quaternion.toArray && !cap.__wrapRestQuat) {
+      cap.__wrapRestQuat = cap.quaternion.toArray();
+    }
     for (var key in st.groups) {
       if (!Object.prototype.hasOwnProperty.call(st.groups, key)) continue;
-      var g = st.groups[key];
-      g.progress = g.target || 0;
-      g.active = false;
-      applyGroup(el, key, g.progress);
+      if (wanted.indexOf(key) < 0) {
+        var old = st.groups[key];
+        old.open = false;
+        old.target = 0;
+        old.progress = 0;
+        old.active = false;
+      }
+    }
+    for (var i = 0; i < wanted.length; i++) {
+      var k = wanted[i];
+      var g = st.groups[k];
+      if (!g) {
+        g = { open: true, target: 1, progress: 0, active: false };
+        st.groups[k] = g;
+      } else {
+        g.open = true;
+        g.target = 1;
+        g.progress = 0;
+        g.active = false;
+      }
+    }
+    for (var key in st.groups) {
+      if (!Object.prototype.hasOwnProperty.call(st.groups, key)) continue;
+      var group = st.groups[key];
+      group.progress = group.target || 0;
+      group.active = false;
+      applyGroup(el, key, group.progress);
     }
     queueSceneRender(el);
   }
@@ -750,6 +857,7 @@
     if (!el) return false;
     stopAnimTimer(el);
     var st = animState(el);
+    el.__wrapOpenKeys = [];
     for (var key in st.groups) {
       if (!Object.prototype.hasOwnProperty.call(st.groups, key)) continue;
       var g = st.groups[key];
@@ -827,7 +935,10 @@
     var el = element();
     if (!el || !el.loaded) return { ok: false, reason: 'not-loaded' };
     var names = pickNames(el, key);
-    if (!names.length) return { ok: false, reason: 'missing', names: [] };
+    var syntheticCharge = key === 'charge' && !!chargeCapNode(el);
+    if (!names.length && !syntheticCharge) {
+      return { ok: false, reason: 'missing', names: [] };
+    }
     var st = animState(el);
     var g = st.groups[key];
     if (!g) {
@@ -836,6 +947,11 @@
     }
     g.open = !g.open;
     g.target = g.open ? 1 : 0;
+    var openKeys = [];
+    for (var k in st.groups) {
+      if (Object.prototype.hasOwnProperty.call(st.groups, k) && st.groups[k].open) openKeys.push(k);
+    }
+    el.__wrapOpenKeys = openKeys;
     if (Math.abs(g.progress - g.target) < 1e-4) {
       g.progress = g.target;
       g.active = false;
@@ -868,7 +984,7 @@
         frunk: pickNames(el, 'frunk').length > 0,
         doorsLeft: pickNames(el, 'doorsLeft').length > 0,
         doorsRight: pickNames(el, 'doorsRight').length > 0,
-        charge: pickNames(el, 'charge').length > 0
+        charge: pickNames(el, 'charge').length > 0 || !!chargeCapNode(el)
       }
     };
   }

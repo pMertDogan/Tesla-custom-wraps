@@ -28,6 +28,7 @@ function makeClip(name, dur, nodeName, prop = 'quaternion') {
     duration: dur,
     tracks: [{
       name: `${nodeName}.${prop}`,
+      times: [0, dur],
       createInterpolant() {
         return { evaluate(t) { const p = Math.min(1, t / dur); return [p, p, p, p]; } };
       },
@@ -145,3 +146,31 @@ for (let i = 0; i < 7; i++) runFrame(16);
 if (st.frunk.open !== false || !(st.frunk.progress < hoodMid)) throw new Error('quick toggle did not reverse smoothly');
 // animationInfo reports remembered targets.
 console.log('PASS', JSON.stringify({trunkMu, doorMu, doorBefore, hoodMid, open: api.animationInfo().open}));
+
+// Synthetic charge fallback: Cybertruck has no charge clip but has Charge_Cap_Spatial.
+const cyberNodes = {};
+function makeNode2(name) {
+  const n = {
+    name,
+    quaternion: { arr: [0,0,0,1], toArray() { return this.arr.slice(); }, fromArray(a){ this.arr=a.slice(); } },
+    position: { arr:[0,0,0], toArray(){return this.arr.slice();}, fromArray(a){ this.arr=a.slice(); } },
+    scale: { arr:[1,1,1], toArray(){return this.arr.slice();}, fromArray(a){ this.arr=a.slice(); } },
+  }; cyberNodes[name]=n; return n;
+}
+makeNode2('Cybertruck'); makeNode2('Charge_Cap_Spatial');
+const cyberScene = {
+  isObject3D:true, mixers:[{}], animations:[],
+  queueRender(){ this.renders=(this.renders||0)+1; }, getObjectByName(name){ return cyberNodes[name]||null; }
+};
+const cyberEl = { loaded:true, availableAnimations:[], pause(){}, getAttribute(){return null;}, setAttribute(){}, addEventListener(){}, style:{} };
+cyberEl[symbols[0]] = cyberScene;
+sandbox.document.querySelector = (sel)=> sel==='model-viewer' ? cyberEl : null;
+let cr = api.toggleAnimation('charge');
+if (!cr.ok || !cr.open) throw new Error('synthetic charge did not open: '+JSON.stringify(cr));
+for (let i=0;i<120;i++) runFrame(16);
+const cg = cyberEl.__wrapAnim.groups.charge;
+if (!cg || cg.progress !== 1) throw new Error('synthetic charge did not settle open: '+JSON.stringify(cg));
+if (cyberNodes.Charge_Cap_Spatial.quaternion.arr[3] === 1) throw new Error('synthetic charge did not move node');
+
+
+console.log('PASS-CHARGE', JSON.stringify({open:cg.open, progress:cg.progress, q:cyberNodes.Charge_Cap_Spatial.quaternion.arr.slice(0,4)}));

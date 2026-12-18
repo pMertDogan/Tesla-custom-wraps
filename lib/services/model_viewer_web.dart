@@ -10,7 +10,12 @@ const bool viewerPlatformSupportsModel = true;
 external JSPromise<JSAny?> _loadViewer();
 
 @JS('studioViewer.attach')
-external void _attach(JSAny element, JSUint8Array bytes, JSString background);
+external void _attach(
+  JSAny element,
+  JSUint8Array bytes,
+  JSString background,
+  JSArray<JSString> openParts,
+);
 
 @JS('studioViewer.setAutoRotate')
 external JSBoolean _setAutoRotate(JSBoolean on);
@@ -139,15 +144,28 @@ Future<bool> saveViewerImage(String fileName) async {
 /// instantiated from Dart, and `web/viewer.js` hands it the model through an
 /// object URL. The first frame waits for the viewer bundle, which is fetched
 /// on demand rather than shipped in `index.html`.
-Widget buildModelViewer({required Uint8List modelBytes, double? height}) {
-  return _ModelViewer(modelBytes: modelBytes, height: height);
+Widget buildModelViewer({
+  required Uint8List modelBytes,
+  double? height,
+  Set<String> openParts = const <String>{},
+}) {
+  return _ModelViewer(
+    modelBytes: modelBytes,
+    height: height,
+    openParts: openParts,
+  );
 }
 
 class _ModelViewer extends StatefulWidget {
-  const _ModelViewer({required this.modelBytes, this.height});
+  const _ModelViewer({
+    required this.modelBytes,
+    this.height,
+    this.openParts = const <String>{},
+  });
 
   final Uint8List modelBytes;
   final double? height;
+  final Set<String> openParts;
 
   @override
   State<_ModelViewer> createState() => _ModelViewerState();
@@ -190,6 +208,7 @@ class _ModelViewerState extends State<_ModelViewer> {
                   element as JSObject,
                   widget.modelBytes.toJS,
                   'transparent'.toJS,
+                  widget.openParts.map((key) => key.toJS).toList().toJS,
                 );
               }
             },
