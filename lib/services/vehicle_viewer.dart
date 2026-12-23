@@ -69,12 +69,14 @@ Uint8List? composeVehicleTexture({
   required TeslaModel vehicle,
   required Uint8List base,
   required List<WrapLayer> layers,
+  Map<String, Uint8List> stickerAssets = const <String, Uint8List>{},
 }) {
   return WrapCompositor.composite(
     base: base,
     layers: layers,
     width: vehicle.templateWidth,
     height: vehicle.templateHeight,
+    stickerAssets: stickerAssets,
   );
 }
 

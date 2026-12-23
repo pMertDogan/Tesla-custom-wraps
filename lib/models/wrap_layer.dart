@@ -11,6 +11,9 @@ enum WrapLayerType {
 
   /// A freehand brush stroke.
   brush,
+
+  /// A ready-made sticker from the bundled sticker pack.
+  sticker,
 }
 
 /// One editable layer drawn on top of the generated artwork.
@@ -57,6 +60,16 @@ class WrapLayer {
   /// [WrapLayerType.brush].
   final List<double> points;
 
+  /// Catalog id of the sticker, for [WrapLayerType.sticker].
+  ///
+  /// The pixels live in the bundled sticker pack, so only the id is stored:
+  /// a saved stack stays tiny and a sticker can still be swapped or restyled
+  /// without rewriting a raster blob.
+  final String stickerId;
+
+  /// Clockwise rotation around the layer centre, in degrees.
+  final double rotation;
+
   const WrapLayer({
     required this.id,
     required this.type,
@@ -70,6 +83,8 @@ class WrapLayer {
     this.text = '',
     this.imageBytes,
     this.points = const [],
+    this.stickerId = '',
+    this.rotation = 0,
   });
 
   /// Text layer with sensible defaults for a wrap.
@@ -106,6 +121,28 @@ class WrapLayer {
     );
   }
 
+  /// Sticker layer pointing at a bundled sticker.
+  factory WrapLayer.sticker({
+    required String id,
+    required String stickerId,
+    required String name,
+    double scale = 0.24,
+    double rotation = 0,
+    double x = 0.5,
+    double y = 0.5,
+  }) {
+    return WrapLayer(
+      id: id,
+      type: WrapLayerType.sticker,
+      name: name,
+      stickerId: stickerId,
+      scale: scale,
+      rotation: rotation,
+      x: x,
+      y: y,
+    );
+  }
+
   /// Brush layer that grows as the user draws.
   factory WrapLayer.brush({
     required String id,
@@ -133,6 +170,8 @@ class WrapLayer {
     String? text,
     Uint8List? imageBytes,
     List<double>? points,
+    String? stickerId,
+    double? rotation,
   }) {
     return WrapLayer(
       id: id,
@@ -147,6 +186,8 @@ class WrapLayer {
       text: text ?? this.text,
       imageBytes: imageBytes ?? this.imageBytes,
       points: points ?? this.points,
+      stickerId: stickerId ?? this.stickerId,
+      rotation: rotation ?? this.rotation,
     );
   }
 
@@ -159,6 +200,8 @@ class WrapLayer {
         return imageBytes == null || imageBytes!.isEmpty;
       case WrapLayerType.brush:
         return points.length < 4;
+      case WrapLayerType.sticker:
+        return stickerId.trim().isEmpty;
     }
   }
 
@@ -176,6 +219,8 @@ class WrapLayer {
     'text': text,
     if (imageBytes != null) 'image': base64Encode(imageBytes!),
     if (points.isNotEmpty) 'points': points,
+    if (stickerId.isNotEmpty) 'stickerId': stickerId,
+    if (rotation != 0) 'rotation': rotation,
   };
 
   /// Reads a layer written by [toJson].
@@ -213,6 +258,8 @@ class WrapLayer {
       color: json['color'] is int ? json['color'] as int : 0xFFFFFFFF,
       text: json['text'] is String ? json['text'] as String : '',
       imageBytes: image,
+      stickerId: json['stickerId'] is String ? json['stickerId'] as String : '',
+      rotation: _toDouble(json['rotation']) ?? 0,
       points: rawPoints is List
           ? [
               for (final value in rawPoints)

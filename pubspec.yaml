@@ -41,6 +41,7 @@ flutter:
     # paintable UV atlas, <model>/vehicle_image.png is the reference render
     # and <model>/example/*.png are Tesla's own example wraps.
     - images/
+    - assets/stickers/
     - cybertruck/
     - cybertruck/example/
     - cybertruck/theme/

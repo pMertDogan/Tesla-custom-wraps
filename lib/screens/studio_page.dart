@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -19,6 +20,7 @@ import '../services/image_source.dart';
 import '../services/platform_support.dart' show isWebPlatform;
 import '../services/prompt_builder.dart';
 import '../services/share_service.dart';
+import '../services/sticker_catalog.dart';
 import '../services/template_masker.dart';
 import '../services/vehicle_service.dart';
 import '../services/vehicle_viewer.dart';
@@ -111,6 +113,9 @@ class _StudioPageState extends State<StudioPage> {
   /// that happened to be generated last.
   final Map<String, Uint8List> _rawArtwork = <String, Uint8List>{};
 
+  /// PNG bytes of the bundled sticker pack, keyed by catalog id.
+  Map<String, Uint8List> _stickerAssets = const <String, Uint8List>{};
+
   /// Undo history of the layer stack of the selected design.
   final List<List<WrapLayer>> _undo = <List<WrapLayer>>[];
   final List<List<WrapLayer>> _redo = <List<WrapLayer>>[];
@@ -170,6 +175,13 @@ class _StudioPageState extends State<StudioPage> {
       _layersDesignId = initial.id;
     }
     _templateLoad = _loadTemplate();
+    _loadStickers();
+  }
+
+  Future<void> _loadStickers() async {
+    final loaded = await StickerCatalog.loadAll();
+    if (!mounted) return;
+    setState(() => _stickerAssets = loaded);
   }
 
   @override
@@ -663,6 +675,170 @@ class _StudioPageState extends State<StudioPage> {
     );
   }
 
+  /// Adds a sticker from the bundled pack at an on-panel spot.
+  Future<void> _addStickerLayer() async {
+    if (!await _ensureDesign() || !mounted) return;
+    if (_stickerAssets.isEmpty) {
+      final loaded = await StickerCatalog.loadAll();
+      if (!mounted) return;
+      setState(() => _stickerAssets = loaded);
+    }
+    if (!mounted) return;
+    if (_stickerAssets.isEmpty) {
+      _notify('The sticker pack is still loading. Try again in a moment.');
+      return;
+    }
+    final item = await _showStickerPicker();
+    if (item == null || !mounted) return;
+    final spot = _stickerSpot();
+    _updateLayers([
+      ..._layers,
+      WrapLayer.sticker(
+        id: 'sticker_${DateTime.now().microsecondsSinceEpoch}',
+        stickerId: item.id,
+        name: item.name,
+        scale: item.defaultScale,
+        x: spot.$1,
+        y: spot.$2,
+      ),
+    ]);
+    _notify('Sticker "${item.name}" added. Drag it on the preview to move it.');
+  }
+
+  /// Finds a point well inside a body panel near the canvas centre.
+  ///
+  /// The UV atlas is mostly empty space between panels, so the geometric
+  /// centre can land in a gap where a sticker would vanish on the 3D car.
+  /// Walking outwards from the centre for the first solid patch keeps new
+  /// stickers visible in both previews.
+  (double, double) _stickerSpot() {
+    final mask = _mask;
+    if (mask == null || mask.width == 0 || mask.height == 0) {
+      return (0.5, 0.5);
+    }
+    final paintable = mask.paintable;
+    final width = mask.width;
+    final height = mask.height;
+
+    bool solid(int x, int y) {
+      for (var dy = -4; dy <= 4; dy++) {
+        for (var dx = -4; dx <= 4; dx++) {
+          final nx = (x + dx).clamp(0, width - 1);
+          final ny = (y + dy).clamp(0, height - 1);
+          if (paintable[ny * width + nx] == 0) return false;
+        }
+      }
+      return true;
+    }
+
+    final cx = width / 2;
+    final cy = height / 2;
+    for (var radius = 0; radius < math.max(width, height) / 2; radius += 8) {
+      final steps = math.max(1, (2 * math.pi * radius / 8).round());
+      for (var step = 0; step < steps; step++) {
+        final angle = 2 * math.pi * step / steps;
+        final x = (cx + math.cos(angle) * radius).round();
+        final y = (cy + math.sin(angle) * radius).round();
+        if (x < 0 || y < 0 || x >= width || y >= height) continue;
+        if (solid(x, y)) {
+          return (x / (width - 1), y / (height - 1));
+        }
+      }
+    }
+    return (0.5, 0.5);
+  }
+
+  /// Lets the user pick a sticker from the bundled pack.
+  Future<StickerItem?> _showStickerPicker() {
+    return showDialog<StickerItem>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: StudioColors.surfaceHigh,
+        title: const Text('STICKERS'),
+        content: SizedBox(
+          width: 460,
+          height: 420,
+          child: ListView(
+            children: [
+              for (final category in StickerCatalog.categories) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 4, bottom: 8),
+                  child: Text(
+                    category.toUpperCase(),
+                    style: const TextStyle(
+                      color: Colors.white54,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.1,
+                    ),
+                  ),
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final item in StickerCatalog.inCategory(category))
+                      _stickerTile(item),
+                  ],
+                ),
+                const SizedBox(height: 12),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('CLOSE'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _stickerTile(StickerItem item) {
+    final bytes = _stickerAssets[item.id];
+    return Tooltip(
+      message: item.name,
+      child: Semantics(
+        label: 'Add sticker ${item.name}',
+        button: true,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => Navigator.of(context).pop(item),
+          child: Container(
+            width: 82,
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: Colors.white.withAlpha(12),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Colors.white12),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 54,
+                  height: 54,
+                  child: bytes == null
+                      ? const Icon(Icons.local_activity, color: Colors.white38)
+                      : Image.memory(bytes, fit: BoxFit.contain, gaplessPlayback: true),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  item.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white70, fontSize: 10),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   /// Moves a text or logo layer after a drag on the preview.
   void _onLayerMoved(int index, double x, double y) {
     if (index < 0 || index >= _layers.length) return;
@@ -769,6 +945,7 @@ class _StudioPageState extends State<StudioPage> {
       'y': layer.y,
       'scale': layer.scale,
       'color': layer.color & 0xFFFFFFFF,
+      'rotation': layer.rotation,
     };
     switch (layer.type) {
       case WrapLayerType.text:
@@ -782,6 +959,12 @@ class _StudioPageState extends State<StudioPage> {
           payload['src'] =
               'data:${jpeg ? 'image/jpeg' : 'image/png'};base64,'
               '${base64Encode(bytes)}';
+        }
+      case WrapLayerType.sticker:
+        payload['stickerId'] = layer.stickerId;
+        final bytes = _stickerAssets[layer.stickerId];
+        if (bytes != null) {
+          payload['src'] = 'data:image/png;base64,${base64Encode(bytes)}';
         }
     }
     return payload;
@@ -813,6 +996,7 @@ class _StudioPageState extends State<StudioPage> {
           layers: layers,
           width: widget.vehicle.templateWidth,
           height: widget.vehicle.templateHeight,
+          stickerAssets: _stickerAssets,
         ) ??
         base;
   }
@@ -2231,6 +2415,7 @@ class _StudioPageState extends State<StudioPage> {
                     ),
                     _buildToolButton(Icons.text_fields, 'Text', _addTextLayer),
                     _buildToolButton(Icons.image, 'Logo', _addLogoLayer),
+                    _buildToolButton(Icons.local_activity, 'Sticker', _addStickerLayer),
                     _buildToolButton(Icons.layers, 'Layers', _showLayers),
                     _buildToolButton(
                       Icons.undo,
@@ -2258,6 +2443,7 @@ class _StudioPageState extends State<StudioPage> {
                   ),
                   _buildToolButton(Icons.text_fields, 'Text', _addTextLayer),
                   _buildToolButton(Icons.image, 'Logo', _addLogoLayer),
+                  _buildToolButton(Icons.local_activity, 'Sticker', _addStickerLayer),
                   _buildToolButton(Icons.layers, 'Layers', _showLayers),
                   const Divider(height: 16, color: Colors.white10),
                   _buildToolButton(
@@ -2407,6 +2593,39 @@ class _StudioPageState extends State<StudioPage> {
     );
   }
 
+  Widget _compactSlider({
+    required double value,
+    required double min,
+    required double max,
+    required String label,
+    ValueChanged<double>? onChanged,
+    int? divisions,
+  }) {
+    return SliderTheme(
+      data: SliderThemeData(
+        trackHeight: 2,
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
+        activeTrackColor: StudioColors.aiAccent,
+        inactiveTrackColor: Colors.white24,
+        thumbColor: StudioColors.aiAccent,
+        valueIndicatorColor: StudioColors.surfaceHigh,
+        valueIndicatorTextStyle: const TextStyle(color: Colors.white, fontSize: 10),
+      ),
+      child: SizedBox(
+        height: 26,
+        child: Slider(
+          value: value,
+          min: min,
+          max: max,
+          divisions: divisions,
+          label: label,
+          onChanged: onChanged,
+        ),
+      ),
+    );
+  }
+
   Widget _buildColorRow(int selected, ValueChanged<int> onSelected) {
     String colorName(int color) {
       switch (color) {
@@ -2548,10 +2767,35 @@ class _StudioPageState extends State<StudioPage> {
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(color: Colors.white, fontSize: 13),
       ),
-      subtitle: Slider(
-        value: layer.opacity,
-        activeColor: StudioColors.aiAccent,
-        onChanged: (value) => replace(layer.copyWith(opacity: value)),
+      subtitle: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (layer.type != WrapLayerType.brush) ...[
+            _compactSlider(
+              value: layer.scale.clamp(0.04, 0.8),
+              min: 0.04,
+              max: 0.8,
+              label: 'Size ${(layer.scale * 100).round()}%',
+              onChanged: (value) => replace(layer.copyWith(scale: value)),
+            ),
+            _compactSlider(
+              value: layer.rotation.clamp(-180, 180),
+              min: -180,
+              max: 180,
+              divisions: 72,
+              label: 'Rotation ${layer.rotation.round()}°',
+              onChanged: (value) => replace(layer.copyWith(rotation: value)),
+            ),
+          ],
+          _compactSlider(
+            value: layer.opacity,
+            min: 0,
+            max: 1,
+            divisions: 20,
+            label: 'Opacity ${(layer.opacity * 100).round()}%',
+            onChanged: (value) => replace(layer.copyWith(opacity: value)),
+          ),
+        ],
       ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -2875,6 +3119,7 @@ class _StudioPageState extends State<StudioPage> {
                   onStrokeEnd: _onStrokeEnd,
                   aspectRatio: ratio,
                   onLayerMoved: _drawing ? null : _onLayerMoved,
+                  stickerBytes: _stickerAssets,
                 ),
               ),
             ),
@@ -2949,6 +3194,7 @@ class _StudioPageState extends State<StudioPage> {
           : (_rawArtwork[design.id] ?? design.bytes),
       layers: List<WrapLayer>.of(_layers),
       openParts: Set<String>.of(_openParts),
+      stickerAssets: _stickerAssets,
     );
 
     return Stack(
@@ -3481,6 +3727,7 @@ class _VehicleSceneView extends StatefulWidget {
     this.baseArtwork,
     this.layers = const <WrapLayer>[],
     this.openParts = const <String>{},
+    this.stickerAssets = const <String, Uint8List>{},
   });
 
   final TeslaModel vehicle;
@@ -3493,6 +3740,9 @@ class _VehicleSceneView extends StatefulWidget {
 
   /// Open 3D parts to restore when a new design reloads the viewer.
   final Set<String> openParts;
+
+  /// Bundled sticker PNGs, keyed by catalog id.
+  final Map<String, Uint8List> stickerAssets;
 
   @override
   State<_VehicleSceneView> createState() => _VehicleSceneViewState();
@@ -3517,6 +3767,7 @@ class _VehicleSceneViewState extends State<_VehicleSceneView> {
       vehicle: widget.vehicle,
       base: base,
       layers: widget.layers,
+      stickerAssets: widget.stickerAssets,
     );
     return loadVehicleScene(widget.vehicle, design: composed ?? base);
   }

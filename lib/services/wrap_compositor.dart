@@ -26,6 +26,7 @@ class WrapCompositor {
     required List<WrapLayer> layers,
     required int width,
     required int height,
+    Map<String, Uint8List> stickerAssets = const <String, Uint8List>{},
   }) {
     final visible = layers.where((layer) => layer.visible && !layer.isEmpty);
     if (visible.isEmpty) return base;
@@ -50,6 +51,8 @@ class WrapCompositor {
           _drawImage(canvas, layer);
         case WrapLayerType.brush:
           _drawBrush(canvas, layer);
+        case WrapLayerType.sticker:
+          _drawSticker(canvas, layer, stickerAssets);
       }
     }
 
@@ -91,11 +94,27 @@ class WrapCompositor {
       interpolation: img.Interpolation.average,
     );
 
+    _compositeCentered(canvas, layer, target);
+  }
+
+  /// Places [image] at the layer centre, rotated clockwise by its angle.
+  static void _compositeCentered(
+    img.Image canvas,
+    WrapLayer layer,
+    img.Image image,
+  ) {
+    final placed = layer.rotation == 0
+        ? image
+        : img.copyRotate(
+            image,
+            angle: layer.rotation,
+            interpolation: img.Interpolation.linear,
+          );
     img.compositeImage(
       canvas,
-      target,
-      dstX: (layer.x * canvas.width - target.width / 2).round(),
-      dstY: (layer.y * canvas.height - target.height / 2).round(),
+      placed,
+      dstX: (layer.x * canvas.width - placed.width / 2).round(),
+      dstY: (layer.y * canvas.height - placed.height / 2).round(),
     );
   }
 
@@ -145,12 +164,35 @@ class WrapCompositor {
       scaled = _withOpacity(scaled, layer.opacity);
     }
 
-    img.compositeImage(
-      canvas,
-      scaled,
-      dstX: (layer.x * canvas.width - targetWidth / 2).round(),
-      dstY: (layer.y * canvas.height - targetHeight / 2).round(),
+    _compositeCentered(canvas, layer, scaled);
+  }
+
+  /// Draws a catalog sticker centred on its position.
+  static void _drawSticker(
+    img.Image canvas,
+    WrapLayer layer,
+    Map<String, Uint8List> assets,
+  ) {
+    final bytes = assets[layer.stickerId];
+    if (bytes == null) return;
+    final sticker = img.decodeImage(bytes);
+    if (sticker == null) return;
+
+    final targetWidth = (layer.scale * canvas.width).round().clamp(1, 4096);
+    final targetHeight = (sticker.height * targetWidth / sticker.width)
+        .round()
+        .clamp(1, 4096);
+    var scaled = img.copyResize(
+      sticker,
+      width: targetWidth,
+      height: targetHeight,
+      interpolation: img.Interpolation.average,
     );
+    if (layer.opacity < 1) {
+      scaled = _withOpacity(scaled, layer.opacity);
+    }
+
+    _compositeCentered(canvas, layer, scaled);
   }
 
   /// Draws the points of a brush layer as a polyline.

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -46,6 +47,12 @@ class LayerCanvas extends StatefulWidget {
   /// Design width divided by height (for example 1024 / 768 = 4 / 3).
   final double aspectRatio;
 
+  /// PNG bytes of the bundled stickers, keyed by catalog id.
+  ///
+  /// Passed in so the canvas keeps no storage or asset lookups of its own and
+  /// can be tested with plain in-memory PNGs.
+  final Map<String, Uint8List> stickerBytes;
+
   /// Reports a text or logo layer dragged to a new canvas position.
   ///
   /// Arguments are the layer index and its new centre in 0..1 canvas units.
@@ -64,6 +71,7 @@ class LayerCanvas extends StatefulWidget {
     this.drawing = false,
     this.aspectRatio = 1,
     this.onLayerMoved,
+    this.stickerBytes = const <String, Uint8List>{},
   });
 
   @override
@@ -197,16 +205,19 @@ class _LayerCanvasState extends State<LayerCanvas> {
           index,
           Align(
             alignment: _alignmentFor(layer, index),
-            child: Opacity(
-              opacity: layer.opacity,
-              child: Text(
-                layer.text,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Color(layer.color),
-                  fontSize: (layer.scale * size.width).clamp(6, 900),
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1,
+            child: _rotated(
+              layer,
+              Opacity(
+                opacity: layer.opacity,
+                child: Text(
+                  layer.text,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Color(layer.color),
+                    fontSize: (layer.scale * size.width).clamp(6, 900),
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1,
+                  ),
                 ),
               ),
             ),
@@ -222,13 +233,53 @@ class _LayerCanvasState extends State<LayerCanvas> {
           index,
           Align(
             alignment: _alignmentFor(layer, index),
-            child: Opacity(
-              opacity: layer.opacity,
-              child: Image.memory(
-                layerImageBytes(bytes),
-                width: layer.scale * size.width,
-                fit: BoxFit.contain,
-                gaplessPlayback: true,
+            child: _rotated(
+              layer,
+              Opacity(
+                opacity: layer.opacity,
+                child: Image.memory(
+                  layerImageBytes(bytes),
+                  width: layer.scale * size.width,
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                ),
+              ),
+            ),
+          ),
+        );
+
+      case WrapLayerType.sticker:
+        final bytes = widget.stickerBytes[layer.stickerId];
+        if (bytes == null) {
+          return Positioned.fill(
+            child: IgnorePointer(
+              child: Align(
+                alignment: _alignmentFor(layer, index),
+                child: Icon(
+                  Icons.image_not_supported_outlined,
+                  color: Colors.white38,
+                  size: layer.scale * size.width,
+                ),
+              ),
+            ),
+          );
+        }
+        return _positionedMovable(
+          size,
+          layer,
+          index,
+          Align(
+            alignment: _alignmentFor(layer, index),
+            child: _rotated(
+              layer,
+              Opacity(
+                opacity: layer.opacity,
+                child: Image.memory(
+                  layerImageBytes(bytes),
+                  width: layer.scale * size.width,
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                ),
               ),
             ),
           ),
@@ -253,6 +304,15 @@ class _LayerCanvasState extends State<LayerCanvas> {
     final x = _dragIndex == index ? (_dragX ?? layer.x) : layer.x;
     final y = _dragIndex == index ? (_dragY ?? layer.y) : layer.y;
     return Alignment(x * 2 - 1, y * 2 - 1);
+  }
+
+  /// Rotates [child] clockwise around its own centre, like the export does.
+  Widget _rotated(WrapLayer layer, Widget child) {
+    if (layer.rotation == 0) return child;
+    return Transform.rotate(
+      angle: layer.rotation * math.pi / 180,
+      child: child,
+    );
   }
 
   /// Wraps a text or logo layer in a drag gesture when moving is allowed.

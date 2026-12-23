@@ -203,7 +203,7 @@
     var waits = [];
     for (var i = 0; i < layers.length; i++) {
       var layer = layers[i];
-      if (!layer || layer.type !== 'image' || !layer.src) continue;
+      if (!layer || (layer.type !== 'image' && layer.type !== 'sticker') || !layer.src) continue;
       var key = layer.id || ('image_' + i);
       if (live.images[key]) continue;
       waits.push(new Promise((function (key, src) {
@@ -243,21 +243,31 @@
         ctx.restore();
       } else if (layer.type === 'text') {
         var size = Math.max(6, Math.min(900, (layer.scale || 0.14) * w));
+        var tx = (layer.x === undefined ? 0.5 : layer.x) * w;
+        var ty = (layer.y === undefined ? 0.5 : layer.y) * h;
+        var grad = (layer.rotation || 0) * Math.PI / 180;
         ctx.save();
+        ctx.translate(tx, ty);
+        if (grad) ctx.rotate(grad);
         ctx.font = 'bold ' + size + 'px Arial, Helvetica, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = cssColor(layer.color === undefined ? 0xffffffff : layer.color, opacity);
-        ctx.fillText(layer.text || '', (layer.x === undefined ? 0.5 : layer.x) * w, (layer.y === undefined ? 0.5 : layer.y) * h);
+        ctx.fillText(layer.text || '', 0, 0);
         ctx.restore();
-      } else if (layer.type === 'image') {
+      } else if (layer.type === 'image' || layer.type === 'sticker') {
         var src = live.images[layer.id];
         if (!src) continue;
         var tw = Math.max(1, (layer.scale || 0.3) * w);
         var th = src.height * tw / src.width;
+        var ix = (layer.x === undefined ? 0.5 : layer.x) * w;
+        var iy = (layer.y === undefined ? 0.5 : layer.y) * h;
+        var rot = (layer.rotation || 0) * Math.PI / 180;
         ctx.save();
         ctx.globalAlpha = opacity;
-        ctx.drawImage(src, (layer.x === undefined ? 0.5 : layer.x) * w - tw / 2, (layer.y === undefined ? 0.5 : layer.y) * h - th / 2, tw, th);
+        ctx.translate(ix, iy);
+        if (rot) ctx.rotate(rot);
+        ctx.drawImage(src, -tw / 2, -th / 2, tw, th);
         ctx.restore();
       }
     }
