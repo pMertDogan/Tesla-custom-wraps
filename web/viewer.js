@@ -75,7 +75,7 @@
     }
     if (!opaque) {
       for (var k = 0; k < total; k++) data[k * 4 + 3] = 255;
-      return;
+      return null;
     }
     while (head < tail) {
       var index = queue[head++];
@@ -133,6 +133,9 @@
         data[j * 4 + 3] = 255;
       }
     }
+    // Hand back the panel alpha so the live overlay can clip text, logos and
+    // stickers to the same panels as the export.
+    return origAlpha;
   }
 
   /**
@@ -143,6 +146,7 @@
     var token = ++live.token;
     live.baseReady = false;
     live.base = null;
+    live.mask = null;
     live.pending = null;
     live.busy = false;
     var blob = new Blob([bytes], { type: 'image/png' });
@@ -159,9 +163,25 @@
       ctx.drawImage(bitmap, 0, 0, w, h);
       if (bitmap.close) bitmap.close();
       var imageData = ctx.getImageData(0, 0, w, h);
-      fillGaps(imageData.data, w, h);
+      var panelAlpha = fillGaps(imageData.data, w, h);
       ctx.putImageData(imageData, 0, 0);
       live.base = canvas;
+      live.mask = null;
+      if (panelAlpha) {
+        var maskCanvas = document.createElement('canvas');
+        maskCanvas.width = w;
+        maskCanvas.height = h;
+        var maskCtx = maskCanvas.getContext('2d');
+        var maskData = maskCtx.createImageData(w, h);
+        for (var mi = 0; mi < w * h; mi++) {
+          maskData.data[mi * 4] = 255;
+          maskData.data[mi * 4 + 1] = 255;
+          maskData.data[mi * 4 + 2] = 255;
+          maskData.data[mi * 4 + 3] = panelAlpha[mi];
+        }
+        maskCtx.putImageData(maskData, 0, 0);
+        live.mask = maskCanvas;
+      }
       var work = document.createElement('canvas');
       work.width = w;
       work.height = h;
@@ -293,7 +313,28 @@
       if (token !== live.token) return Promise.resolve();
       ctx.clearRect(0, 0, w, h);
       ctx.drawImage(live.base, 0, 0, w, h);
-      drawLayers(ctx, layers, w, h);
+      if (layers.length && live.mask) {
+        // Paint the editable layers on their own canvas and clip them to the
+        // body panels before compositing, so a sticker dragged onto empty
+        // atlas space cannot show up on the car (or leak onto interior
+        // surfaces) while the opaque base texture still covers the whole UV.
+        if (!live.overlay) {
+          live.overlay = document.createElement('canvas');
+          live.overlay.width = w;
+          live.overlay.height = h;
+          live.overlayCtx = live.overlay.getContext('2d');
+        }
+        var octx = live.overlayCtx;
+        octx.clearRect(0, 0, w, h);
+        drawLayers(octx, layers, w, h);
+        octx.save();
+        octx.globalCompositeOperation = 'destination-in';
+        octx.drawImage(live.mask, 0, 0, w, h);
+        octx.restore();
+        ctx.drawImage(live.overlay, 0, 0, w, h);
+      } else {
+        drawLayers(ctx, layers, w, h);
+      }
       return new Promise(function (resolve) {
         live.canvas.toBlob(function (blob) {
           if (!blob || token !== live.token) {

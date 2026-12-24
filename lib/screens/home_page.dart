@@ -290,8 +290,13 @@ class _HomePageState extends State<HomePage> {
       ],
     );
 
+    // The hero preview needs a bounded height of its own whenever it sits in
+    // the narrow (stacked) column: without one the Stack inside it is laid
+    // out with unbounded height, and the gradient overlay resolves to a NaN
+    // shader that takes the whole app down before the first frame on phones
+    // and narrow desktop windows.
     final preview = Container(
-      height: compact ? 220 : null,
+      height: wide ? null : (compact ? 220 : 340),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: Colors.white12),

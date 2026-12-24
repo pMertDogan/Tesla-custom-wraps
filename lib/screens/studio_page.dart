@@ -111,14 +111,16 @@ class _StudioPageState extends State<StudioPage> {
   /// the provider returned it. Keeping the bytes per design means picking an
   /// older design from the history strip exports that design and not the one
   /// that happened to be generated last.
-  final Map<String, Uint8List> _rawArtwork = <String, Uint8List>{};
-
   /// PNG bytes of the bundled sticker pack, keyed by catalog id.
   Map<String, Uint8List> _stickerAssets = const <String, Uint8List>{};
 
   /// Undo history of the layer stack of the selected design.
   final List<List<WrapLayer>> _undo = <List<WrapLayer>>[];
   final List<List<WrapLayer>> _redo = <List<WrapLayer>>[];
+
+  /// True while a slider gesture in the layers panel already pushed an undo
+  /// snapshot, so a drag adds one history step instead of dozens.
+  bool _layerSliderUndoPushed = false;
 
   /// The design the layer stack widgets are showing.
   String? _layersDesignId;
@@ -346,7 +348,6 @@ class _StudioPageState extends State<StudioPage> {
       if (!mounted) return;
       setState(() {
         _design = design;
-        _rawArtwork[design.id] = result.bytes;
         _layersDesignId = design.id;
         _layers = <WrapLayer>[];
         _undo.clear();
@@ -607,18 +608,37 @@ class _StudioPageState extends State<StudioPage> {
   }
 
   /// Applies a layer stack change, keeping the undo history.
-  void _updateLayers(List<WrapLayer> next) {
+  ///
+  /// [recordUndo] is false for the continuous updates of a slider drag: the
+  /// gesture pushes one snapshot on its first change instead, so Undo jumps
+  /// back to where the drag started rather than one pixel at a time.
+  void _updateLayers(List<WrapLayer> next, {bool recordUndo = true}) {
     final designId = _design?.id;
     if (designId == null) return;
 
     setState(() {
-      _undo.add(List.of(_layers));
-      if (_undo.length > 30) _undo.removeAt(0);
-      _redo.clear();
+      if (recordUndo) {
+        _undo.add(List.of(_layers));
+        if (_undo.length > 30) _undo.removeAt(0);
+        _redo.clear();
+      }
       _layers = next;
     });
     AppScope.read(context).setLayers(designId, next);
     _scheduleLivePush();
+  }
+
+  /// Pushes one undo snapshot at the start of a continuous slider drag.
+  void _beginSliderUndo() {
+    if (_layerSliderUndoPushed) return;
+    _layerSliderUndoPushed = true;
+    _undo.add(List.of(_layers));
+    if (_undo.length > 30) _undo.removeAt(0);
+    _redo.clear();
+  }
+
+  void _endSliderUndo() {
+    _layerSliderUndoPushed = false;
   }
 
   void _undoLayers() {
@@ -645,14 +665,24 @@ class _StudioPageState extends State<StudioPage> {
 
   Future<void> _addTextLayer() async {
     if (!await _ensureDesign() || !mounted) return;
+    await _waitForTemplate();
+    if (!mounted) return;
     final layer = await _showTextDialog();
-    if (layer == null) return;
-    _updateLayers([..._layers, layer]);
-    _notify('Text added. Drag it on the preview to reposition it.');
+    if (layer == null || !mounted) return;
+    final spot = _stickerSpot();
+    _updateLayers([
+      ..._layers,
+      layer.copyWith(x: spot.$1, y: spot.$2),
+    ]);
+    _notify(
+      'Text added. Drag it on the preview to move it; Layers → size, rotate, colour.',
+    );
   }
 
   Future<void> _addLogoLayer() async {
     if (!await _ensureDesign() || !mounted) return;
+    await _waitForTemplate();
+    if (!mounted) return;
     final picked = await pickImage();
     if (!mounted) return;
     if (picked == null) {
@@ -662,22 +692,26 @@ class _StudioPageState extends State<StudioPage> {
       );
       return;
     }
+    final spot = _stickerSpot();
     _updateLayers([
       ..._layers,
       WrapLayer.image(
         id: 'logo_${DateTime.now().microsecondsSinceEpoch}',
         name: picked.name,
         bytes: layerImageBytes(picked.bytes),
-      ),
+      ).copyWith(x: spot.$1, y: spot.$2),
     ]);
     _notify(
-      'Logo "${picked.name}" added. Drag it on the preview to reposition it.',
+      'Logo "${picked.name}" added. Drag it on the preview to move it; '
+      'Layers → size, rotate, opacity.',
     );
   }
 
   /// Adds a sticker from the bundled pack at an on-panel spot.
   Future<void> _addStickerLayer() async {
     if (!await _ensureDesign() || !mounted) return;
+    await _waitForTemplate();
+    if (!mounted) return;
     if (_stickerAssets.isEmpty) {
       final loaded = await StickerCatalog.loadAll();
       if (!mounted) return;
@@ -702,7 +736,10 @@ class _StudioPageState extends State<StudioPage> {
         y: spot.$2,
       ),
     ]);
-    _notify('Sticker "${item.name}" added. Drag it on the preview to move it.');
+    _notify(
+      'Sticker "${item.name}" added. Drag it on the preview to move it; '
+      'Layers → size, rotate, opacity.',
+    );
   }
 
   /// Finds a point well inside a body panel near the canvas centre.
@@ -756,8 +793,8 @@ class _StudioPageState extends State<StudioPage> {
         backgroundColor: StudioColors.surfaceHigh,
         title: const Text('STICKERS'),
         content: SizedBox(
-          width: 460,
-          height: 420,
+          width: math.min(460, MediaQuery.sizeOf(context).width - 96).clamp(240, 460).toDouble(),
+          height: math.min(420, MediaQuery.sizeOf(context).height * 0.62).clamp(200, 420).toDouble(),
           child: ListView(
             children: [
               for (final category in StickerCatalog.categories) ...[
@@ -896,7 +933,7 @@ class _StudioPageState extends State<StudioPage> {
       final design = _design;
       if (design != null) {
         if (!hasVehicleViewerBase()) {
-          final base = _rawArtwork[design.id] ?? design.bytes;
+          final base = design.bytes;
           await setVehicleViewerBase(
             base,
             widget.vehicle.templateWidth,
@@ -987,7 +1024,7 @@ class _StudioPageState extends State<StudioPage> {
   /// The 3D texture and the export both start here, which keeps the preview,
   /// the model and the file in sync.
   Uint8List? _composedArtwork(WrapDesign design) {
-    final base = _rawArtwork[design.id] ?? design.bytes;
+    final base = design.bytes;
     final layers = design.id == _layersDesignId
         ? _layers
         : AppScope.read(context).layersFor(design.id);
@@ -1021,7 +1058,7 @@ class _StudioPageState extends State<StudioPage> {
       await Future<void>.delayed(Duration.zero);
 
       final source =
-          _composedArtwork(design) ?? _rawArtwork[design.id] ?? design.bytes;
+          _composedArtwork(design) ?? design.bytes;
       final wrap = WrapExporter.buildPng(
         source,
         templateWidth: widget.vehicle.templateWidth,
@@ -1111,7 +1148,7 @@ class _StudioPageState extends State<StudioPage> {
     try {
       await Future<void>.delayed(Duration.zero);
       final source =
-          _composedArtwork(design) ?? _rawArtwork[design.id] ?? design.bytes;
+          _composedArtwork(design) ?? design.bytes;
       final wrap = WrapExporter.buildPng(
         source,
         templateWidth: widget.vehicle.templateWidth,
@@ -2527,7 +2564,8 @@ class _StudioPageState extends State<StudioPage> {
         builder: (context, setDialogState) => AlertDialog(
           backgroundColor: StudioColors.surfaceHigh,
           title: const Text('ADD TEXT'),
-          content: Column(
+          content: SingleChildScrollView(
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -2563,6 +2601,7 @@ class _StudioPageState extends State<StudioPage> {
                 onChanged: (value) => setDialogState(() => size = value),
               ),
             ],
+            ),
           ),
           actions: [
             TextButton(
@@ -2599,6 +2638,8 @@ class _StudioPageState extends State<StudioPage> {
     required double max,
     required String label,
     ValueChanged<double>? onChanged,
+    VoidCallback? onChangeStart,
+    VoidCallback? onChangeEnd,
     int? divisions,
   }) {
     return SliderTheme(
@@ -2621,6 +2662,8 @@ class _StudioPageState extends State<StudioPage> {
           divisions: divisions,
           label: label,
           onChanged: onChanged,
+          onChangeStart: onChangeStart == null ? null : (_) => onChangeStart(),
+          onChangeEnd: onChangeEnd == null ? null : (_) => onChangeEnd(),
         ),
       ),
     );
@@ -2651,13 +2694,13 @@ class _StudioPageState extends State<StudioPage> {
       children: [
         for (final color in _layerColors)
           Semantics(
-            label: 'Brush color ${colorName(color)}',
+            label: 'Colour ${colorName(color)}',
             button: true,
             selected: selected == color,
             container: true,
             excludeSemantics: true,
             child: Tooltip(
-              message: 'Brush color: ${colorName(color)}',
+              message: 'Colour: ${colorName(color)}',
               child: GestureDetector(
                 onTap: () => onSelected(color),
                 child: Container(
@@ -2683,13 +2726,14 @@ class _StudioPageState extends State<StudioPage> {
 
   Future<void> _showLayers() async {
     if (!await _ensureDesign() || !mounted) return;
+    _layerSliderUndoPushed = false;
 
     await showDialog<void>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) {
-          void apply(List<WrapLayer> next) {
-            _updateLayers(next);
+          void apply(List<WrapLayer> next, {bool recordUndo = true}) {
+            _updateLayers(next, recordUndo: recordUndo);
             setDialogState(() {});
           }
 
@@ -2697,12 +2741,12 @@ class _StudioPageState extends State<StudioPage> {
             backgroundColor: StudioColors.surfaceHigh,
             title: const Text('LAYERS'),
             content: SizedBox(
-              width: 420,
-              height: 380,
+              width: math.min(420, MediaQuery.sizeOf(context).width - 96).clamp(240, 420).toDouble(),
+              height: math.min(380, MediaQuery.sizeOf(context).height * 0.62).clamp(200, 380).toDouble(),
               child: _layers.isEmpty
                   ? const Center(
                       child: Text(
-                        'No layers yet.\nAdd text, a logo or a brush stroke.',
+                        'No layers yet.\nAdd text, a logo, a sticker or a brush stroke.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: Colors.white38),
                       ),
@@ -2733,12 +2777,12 @@ class _StudioPageState extends State<StudioPage> {
   Widget _buildLayerTile(
     WrapLayer layer,
     int position,
-    ValueChanged<List<WrapLayer>> apply,
+    void Function(List<WrapLayer>, {bool recordUndo}) apply,
   ) {
-    void replace(WrapLayer updated) {
+    void replace(WrapLayer updated, {bool recordUndo = true}) {
       final next = List<WrapLayer>.of(_layers);
       next[position] = updated;
-      apply(next);
+      apply(next, recordUndo: recordUndo);
     }
 
     void move(int delta) {
@@ -2776,7 +2820,10 @@ class _StudioPageState extends State<StudioPage> {
               min: 0.04,
               max: 0.8,
               label: 'Size ${(layer.scale * 100).round()}%',
-              onChanged: (value) => replace(layer.copyWith(scale: value)),
+              onChangeStart: _beginSliderUndo,
+              onChangeEnd: _endSliderUndo,
+              onChanged: (value) =>
+                  replace(layer.copyWith(scale: value), recordUndo: false),
             ),
             _compactSlider(
               value: layer.rotation.clamp(-180, 180),
@@ -2784,7 +2831,10 @@ class _StudioPageState extends State<StudioPage> {
               max: 180,
               divisions: 72,
               label: 'Rotation ${layer.rotation.round()}°',
-              onChanged: (value) => replace(layer.copyWith(rotation: value)),
+              onChangeStart: _beginSliderUndo,
+              onChangeEnd: _endSliderUndo,
+              onChanged: (value) =>
+                  replace(layer.copyWith(rotation: value), recordUndo: false),
             ),
           ],
           _compactSlider(
@@ -2793,8 +2843,18 @@ class _StudioPageState extends State<StudioPage> {
             max: 1,
             divisions: 20,
             label: 'Opacity ${(layer.opacity * 100).round()}%',
-            onChanged: (value) => replace(layer.copyWith(opacity: value)),
+            onChangeStart: _beginSliderUndo,
+            onChangeEnd: _endSliderUndo,
+            onChanged: (value) =>
+                replace(layer.copyWith(opacity: value), recordUndo: false),
           ),
+          if (layer.type == WrapLayerType.text) ...[
+            const SizedBox(height: 2),
+            _buildColorRow(
+              layer.color,
+              (value) => replace(layer.copyWith(color: value)),
+            ),
+          ],
         ],
       ),
       trailing: Row(
@@ -3189,9 +3249,7 @@ class _StudioPageState extends State<StudioPage> {
     final scene = _VehicleSceneView(
       key: ValueKey(key),
       vehicle: widget.vehicle,
-      baseArtwork: design == null
-          ? null
-          : (_rawArtwork[design.id] ?? design.bytes),
+      baseArtwork: design?.bytes,
       layers: List<WrapLayer>.of(_layers),
       openParts: Set<String>.of(_openParts),
       stickerAssets: _stickerAssets,

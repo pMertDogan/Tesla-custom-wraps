@@ -203,21 +203,18 @@ class _LayerCanvasState extends State<LayerCanvas> {
           size,
           layer,
           index,
-          Align(
-            alignment: _alignmentFor(layer, index),
-            child: _rotated(
-              layer,
-              Opacity(
-                opacity: layer.opacity,
-                child: Text(
-                  layer.text,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Color(layer.color),
-                    fontSize: (layer.scale * size.width).clamp(6, 900),
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1,
-                  ),
+          _rotated(
+            layer,
+            Opacity(
+              opacity: layer.opacity,
+              child: Text(
+                layer.text,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Color(layer.color),
+                  fontSize: (layer.scale * size.width).clamp(6, 900),
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1,
                 ),
               ),
             ),
@@ -231,18 +228,15 @@ class _LayerCanvasState extends State<LayerCanvas> {
           size,
           layer,
           index,
-          Align(
-            alignment: _alignmentFor(layer, index),
-            child: _rotated(
-              layer,
-              Opacity(
-                opacity: layer.opacity,
-                child: Image.memory(
-                  layerImageBytes(bytes),
-                  width: layer.scale * size.width,
-                  fit: BoxFit.contain,
-                  gaplessPlayback: true,
-                ),
+          _rotated(
+            layer,
+            Opacity(
+              opacity: layer.opacity,
+              child: Image.memory(
+                layerImageBytes(bytes),
+                width: layer.scale * size.width,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
               ),
             ),
           ),
@@ -268,18 +262,15 @@ class _LayerCanvasState extends State<LayerCanvas> {
           size,
           layer,
           index,
-          Align(
-            alignment: _alignmentFor(layer, index),
-            child: _rotated(
-              layer,
-              Opacity(
-                opacity: layer.opacity,
-                child: Image.memory(
-                  layerImageBytes(bytes),
-                  width: layer.scale * size.width,
-                  fit: BoxFit.contain,
-                  gaplessPlayback: true,
-                ),
+          _rotated(
+            layer,
+            Opacity(
+              opacity: layer.opacity,
+              child: Image.memory(
+                layerImageBytes(bytes),
+                width: layer.scale * size.width,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
               ),
             ),
           ),
@@ -315,36 +306,48 @@ class _LayerCanvasState extends State<LayerCanvas> {
     );
   }
 
-  /// Wraps a text or logo layer in a drag gesture when moving is allowed.
+  /// Places a movable layer's content at its canvas position.
+  ///
+  /// The drag detector wraps only the visible content, never the full-canvas
+  /// [Align]: a canvas-filling detector on every layer would let the topmost
+  /// layer swallow every drag anywhere on the preview, so lower layers could
+  /// never be picked up once two text, logo or sticker layers exist.
   Widget _positionedMovable(
     Size size,
     WrapLayer layer,
     int index,
-    Widget child,
+    Widget content,
   ) {
-    if (widget.drawing || widget.onLayerMoved == null) return child;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onPanStart: (_) {
-        setState(() {
-          _dragIndex = index;
-          _dragX = layer.x;
-          _dragY = layer.y;
-        });
-      },
-      onPanUpdate: (details) {
-        if (_dragIndex != index) return;
-        if (size.width <= 0 || size.height <= 0) return;
-        setState(() {
-          _dragX = ((_dragX ?? layer.x) + details.delta.dx / size.width)
-              .clamp(0.03, 0.97);
-          _dragY = ((_dragY ?? layer.y) + details.delta.dy / size.height)
-              .clamp(0.03, 0.97);
-        });
-      },
-      onPanEnd: (_) => _finishDrag(index),
-      onPanCancel: () => _finishDrag(index),
-      child: child,
+    final aligned = Align(
+      alignment: _alignmentFor(layer, index),
+      child: content,
+    );
+    if (widget.drawing || widget.onLayerMoved == null) return aligned;
+    return Align(
+      alignment: _alignmentFor(layer, index),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onPanStart: (_) {
+          setState(() {
+            _dragIndex = index;
+            _dragX = layer.x;
+            _dragY = layer.y;
+          });
+        },
+        onPanUpdate: (details) {
+          if (_dragIndex != index) return;
+          if (size.width <= 0 || size.height <= 0) return;
+          setState(() {
+            _dragX = ((_dragX ?? layer.x) + details.delta.dx / size.width)
+                .clamp(0.03, 0.97);
+            _dragY = ((_dragY ?? layer.y) + details.delta.dy / size.height)
+                .clamp(0.03, 0.97);
+          });
+        },
+        onPanEnd: (_) => _finishDrag(index),
+        onPanCancel: () => _finishDrag(index),
+        child: content,
+      ),
     );
   }
 
