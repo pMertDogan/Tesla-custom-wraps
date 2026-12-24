@@ -3180,6 +3180,7 @@ class _StudioPageState extends State<StudioPage> {
                   aspectRatio: ratio,
                   onLayerMoved: _drawing ? null : _onLayerMoved,
                   stickerBytes: _stickerAssets,
+                  mask: _mask,
                 ),
               ),
             ),

@@ -1,8 +1,11 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:material_ui/material_ui.dart';
+import 'package:tesla_custom_wraps/services/template_masker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tesla_custom_wraps/models/wrap_layer.dart';
 import 'package:tesla_custom_wraps/screens/gallery_page.dart';
@@ -31,6 +34,7 @@ void main() {
     testWidgets('a drag picks the layer under the pointer, not the topmost one',
         (tester) async {
       await tester.binding.setSurfaceSize(const Size(500, 375));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       final moved = <int>[];
       final layers = [
         WrapLayer.text(id: 'a', text: 'LEFT', scale: 0.12).copyWith(
@@ -61,6 +65,85 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(moved, [0]);
+    });
+  });
+
+  group('2D preview mask clipping', () {
+    testWidgets('a sticker outside the panels is clipped in the preview',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 240));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final alpha = Uint8List(64 * 48);
+      for (var y = 0; y < 48; y++) {
+        for (var x = 0; x < 32; x++) {
+          alpha[y * 64 + x] = 255;
+        }
+      }
+      final mask = PanelMask(width: 64, height: 48, alpha: alpha);
+      final red = _png(230, 20, 30);
+      final boundaryKey = GlobalKey();
+      final layers = [
+        WrapLayer.sticker(
+          id: 'left',
+          stickerId: 'dot',
+          name: 'Left',
+          scale: 0.3,
+          x: 0.25,
+          y: 0.5,
+        ),
+        WrapLayer.sticker(
+          id: 'right',
+          stickerId: 'dot',
+          name: 'Right',
+          scale: 0.3,
+          x: 0.75,
+          y: 0.5,
+        ),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RepaintBoundary(
+              key: boundaryKey,
+              child: LayerCanvas(
+                design: MemoryImage(_png(0, 0, 0)),
+                layers: layers,
+                aspectRatio: 4 / 3,
+                stickerBytes: {'dot': red},
+                mask: mask,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // The mask is compiled to a ui.Image off the widget tree; give that
+      // callback real time to run, then rebuild.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+      expect(find.byType(ShaderMask), findsOneWidget);
+
+      final bytes = await tester.runAsync(() async {
+        final boundary = boundaryKey.currentContext!.findRenderObject()!
+            as RenderRepaintBoundary;
+        final image = await boundary.toImage();
+        final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        image.dispose();
+        return data;
+      });
+      expect(bytes, isNotNull);
+      int redAt(int x, int y) {
+        final offset = (y * 320 + x) * 4;
+        return bytes!.getUint8(offset);
+      }
+
+      // Left sticker sits on the panel and stays red; right sticker is in the
+      // empty atlas half and must be clipped away.
+      expect(redAt(80, 120), greaterThan(180));
+      expect(redAt(240, 120), lessThan(60));
     });
   });
 

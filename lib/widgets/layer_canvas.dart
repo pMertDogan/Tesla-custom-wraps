@@ -1,9 +1,11 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../models/wrap_layer.dart';
+import '../services/template_masker.dart';
 
 /// Draws a wrap design with its editable layers on top.
 ///
@@ -53,6 +55,13 @@ class LayerCanvas extends StatefulWidget {
   /// can be tested with plain in-memory PNGs.
   final Map<String, Uint8List> stickerBytes;
 
+  /// Body-panel mask of the vehicle template.
+  ///
+  /// When set, the editable layers are clipped to the same panels the export
+  /// clips to, so a sticker dragged into empty atlas space disappears from
+  /// the 2D preview exactly where it would disappear from the 3D car.
+  final PanelMask? mask;
+
   /// Reports a text or logo layer dragged to a new canvas position.
   ///
   /// Arguments are the layer index and its new centre in 0..1 canvas units.
@@ -72,6 +81,7 @@ class LayerCanvas extends StatefulWidget {
     this.aspectRatio = 1,
     this.onLayerMoved,
     this.stickerBytes = const <String, Uint8List>{},
+    this.mask,
   });
 
   @override
@@ -80,6 +90,58 @@ class LayerCanvas extends StatefulWidget {
 
 class _LayerCanvasState extends State<LayerCanvas> {
   final List<double> _stroke = <double>[];
+
+  /// Compiled body-panel mask used to clip the layers, once it is decoded.
+  ui.Image? _maskImage;
+  PanelMask? _maskSource;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncMask();
+  }
+
+  @override
+  void didUpdateWidget(covariant LayerCanvas oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.mask != widget.mask) _syncMask();
+  }
+
+  @override
+  void dispose() {
+    _maskImage?.dispose();
+    super.dispose();
+  }
+
+  /// Builds a white RGBA image whose alpha is the template's panel alpha.
+  void _syncMask() {
+    final mask = widget.mask;
+    if (mask == null || identical(mask, _maskSource)) return;
+    _maskSource = mask;
+    final pixels = Uint8List(mask.width * mask.height * 4);
+    for (var i = 0; i < mask.width * mask.height; i++) {
+      pixels[i * 4] = 255;
+      pixels[i * 4 + 1] = 255;
+      pixels[i * 4 + 2] = 255;
+      pixels[i * 4 + 3] = mask.alpha[i];
+    }
+    ui.decodeImageFromPixels(
+      pixels,
+      mask.width,
+      mask.height,
+      ui.PixelFormat.rgba8888,
+      (image) {
+        if (!mounted) {
+          image.dispose();
+          return;
+        }
+        setState(() {
+          _maskImage?.dispose();
+          _maskImage = image;
+        });
+      },
+    );
+  }
 
   /// Layer being dragged and its live position while the pointer is down.
   int? _dragIndex;
@@ -131,21 +193,7 @@ class _LayerCanvasState extends State<LayerCanvas> {
                       ),
                     ),
                   ),
-                  for (var i = 0; i < widget.layers.length; i++)
-                    if (widget.layers[i].visible && !widget.layers[i].isEmpty)
-                      _positioned(size, widget.layers[i], i),
-                  if (widget.drawing && _stroke.length >= 4)
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: CustomPaint(
-                          painter: StrokePainter(
-                            points: _stroke,
-                            color: Color(widget.brushColor),
-                            thickness: widget.brushSize * size.width,
-                          ),
-                        ),
-                      ),
-                    ),
+                  Positioned.fill(child: _clippedLayers(size)),
                   if (widget.drawing)
                     Positioned(
                       top: 8,
@@ -170,6 +218,48 @@ class _LayerCanvasState extends State<LayerCanvas> {
           ),
         );
       },
+    );
+  }
+
+  /// Paints the editable layers, clipped to the panel mask when available.
+  Widget _clippedLayers(Size size) {
+    final layersStack = Stack(
+      fit: StackFit.expand,
+      alignment: Alignment.center,
+      children: [
+        for (var i = 0; i < widget.layers.length; i++)
+          if (widget.layers[i].visible && !widget.layers[i].isEmpty)
+            _positioned(size, widget.layers[i], i),
+        if (widget.drawing && _stroke.length >= 4)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: StrokePainter(
+                  points: _stroke,
+                  color: Color(widget.brushColor),
+                  thickness: widget.brushSize * size.width,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+    final mask = _maskImage;
+    if (mask == null) return layersStack;
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (bounds) => ui.ImageShader(
+        mask,
+        TileMode.clamp,
+        TileMode.clamp,
+        Matrix4.diagonal3Values(
+          bounds.width / mask.width,
+          bounds.height / mask.height,
+          1,
+        ).storage,
+        filterQuality: FilterQuality.low,
+      ),
+      child: layersStack,
     );
   }
 
