@@ -20,12 +20,58 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   final ScrollController _scrollController = ScrollController();
+
+  /// Horizontal controller of the vehicle carousel, so the arrows next to it
+  /// can bring the cars that sit past the right edge into view.
+  final ScrollController _vehicleScroll = ScrollController();
   final GlobalKey _chooseKey = GlobalKey();
+
+  bool _canScrollBack = false;
+  bool _canScrollForward = false;
+
+  /// One card plus its horizontal margin.
+  static const double _vehicleCardStep = 346;
+
+  @override
+  void initState() {
+    super.initState();
+    _vehicleScroll.addListener(_syncCarouselArrows);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncCarouselArrows());
+  }
 
   @override
   void dispose() {
+    _vehicleScroll.removeListener(_syncCarouselArrows);
+    _vehicleScroll.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _syncCarouselArrows() {
+    if (!mounted || !_vehicleScroll.hasClients) return;
+    final position = _vehicleScroll.position;
+    final back = position.pixels > 1;
+    final forward = position.pixels < position.maxScrollExtent - 1;
+    if (back != _canScrollBack || forward != _canScrollForward) {
+      setState(() {
+        _canScrollBack = back;
+        _canScrollForward = forward;
+      });
+    }
+  }
+
+  void _scrollVehicles(double direction) {
+    if (!_vehicleScroll.hasClients) return;
+    final position = _vehicleScroll.position;
+    final target = (position.pixels + direction * _vehicleCardStep * 2).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    _vehicleScroll.animateTo(
+      target,
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   @override
@@ -178,7 +224,9 @@ class _HomePageState extends State<HomePage> {
     final horizontal = compact ? 20.0 : 40.0;
 
     final copy = Column(
-      crossAxisAlignment: wide ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+      crossAxisAlignment: wide
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         Container(
@@ -235,9 +283,10 @@ class _HomePageState extends State<HomePage> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.white,
                 foregroundColor: Colors.black,
+                minimumSize: const Size(0, 48),
                 padding: EdgeInsets.symmetric(
                   horizontal: compact ? 28 : 36,
-                  vertical: compact ? 17 : 20,
+                  vertical: compact ? 14 : 18,
                 ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(6),
@@ -257,9 +306,10 @@ class _HomePageState extends State<HomePage> {
               style: OutlinedButton.styleFrom(
                 foregroundColor: Colors.white,
                 side: const BorderSide(color: Colors.white38),
+                minimumSize: const Size(0, 48),
                 padding: EdgeInsets.symmetric(
                   horizontal: compact ? 28 : 36,
-                  vertical: compact ? 17 : 20,
+                  vertical: compact ? 14 : 18,
                 ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(6),
@@ -324,8 +374,12 @@ class _HomePageState extends State<HomePage> {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Colors.transparent, Color(0xCC000000)],
-                  stops: [0.55, 1],
+                  colors: [
+                    Colors.transparent,
+                    Color(0xCC000000),
+                    Color(0xF2000000),
+                  ],
+                  stops: [0.45, 0.85, 1],
                 ),
               ),
             ),
@@ -335,9 +389,11 @@ class _HomePageState extends State<HomePage> {
               child: Text(
                 'Inside Tesla’s Paint Shop',
                 style: TextStyle(
-                  color: Colors.white70,
+                  color: Colors.white,
                   fontSize: 12,
+                  fontWeight: FontWeight.w600,
                   letterSpacing: 0.6,
+                  shadows: [Shadow(color: Colors.black, blurRadius: 6)],
                 ),
               ),
             ),
@@ -511,20 +567,55 @@ class _HomePageState extends State<HomePage> {
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: const [
-                  Text(
-                    'CHOOSE YOUR TESLA',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 2,
-                    ),
-                  ),
-                  SizedBox(height: 8),
-                  Text(
-                    'Pick your model to start a canvas with its official wrap template.',
-                    style: TextStyle(color: Colors.white54, fontSize: 14),
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'CHOOSE YOUR TESLA',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 22,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 2,
+                              ),
+                            ),
+                            SizedBox(height: 8),
+                            Text(
+                              'Pick your model to start a canvas with its official wrap template.',
+                              style: TextStyle(
+                                color: Colors.white54,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (!compact)
+                        Row(
+                          children: [
+                            _CarouselArrow(
+                              icon: Icons.arrow_back_ios_new_rounded,
+                              tooltip: 'Previous models',
+                              onPressed: _canScrollBack
+                                  ? () => _scrollVehicles(-1)
+                                  : null,
+                            ),
+                            const SizedBox(width: 8),
+                            _CarouselArrow(
+                              icon: Icons.arrow_forward_ios_rounded,
+                              tooltip: 'More models',
+                              onPressed: _canScrollForward
+                                  ? () => _scrollVehicles(1)
+                                  : null,
+                            ),
+                          ],
+                        ),
+                    ],
                   ),
                 ],
               ),
@@ -532,6 +623,7 @@ class _HomePageState extends State<HomePage> {
             SizedBox(
               height: compact ? 430 : 480,
               child: ListView.builder(
+                controller: _vehicleScroll,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 scrollDirection: Axis.horizontal,
                 itemCount: vehicles.length,
@@ -602,6 +694,9 @@ class _HomePageState extends State<HomePage> {
                   ),
                   TextButton(
                     onPressed: () => _openGallery(context),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(64, 44),
+                    ),
                     child: const Text('SEE ALL'),
                   ),
                 ],
@@ -855,80 +950,140 @@ class _VehicleCard extends StatelessWidget {
         border: Border.all(color: Colors.white10),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Container(
-              width: double.infinity,
-              decoration: const BoxDecoration(color: Color(0xFF1B1B1B)),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Image.asset(
-                    vehicle.imagePath,
-                    fit: BoxFit.contain,
-                    filterQuality: FilterQuality.medium,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Container(
+                  width: double.infinity,
+                  decoration: const BoxDecoration(color: Color(0xFF1B1B1B)),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.asset(
+                        vehicle.imagePath,
+                        fit: BoxFit.contain,
+                        filterQuality: FilterQuality.medium,
+                      ),
+                      if (vehicle.glbPath != null)
+                        const Positioned(
+                          top: 12,
+                          left: 12,
+                          child: _Badge(text: '3D PREVIEW'),
+                        ),
+                    ],
                   ),
-                  if (vehicle.glbPath != null)
-                    const Positioned(
-                      top: 12,
-                      left: 12,
-                      child: _Badge(text: '3D PREVIEW'),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      vehicle.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                ],
+                    const SizedBox(height: 4),
+                    Text(
+                      vehicle.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white54,
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      height: 44,
+                      width: double.infinity,
+                      child: Semantics(
+                        label: 'Design a wrap for ${vehicle.name}',
+                        button: true,
+                        container: true,
+                        excludeSemantics: true,
+                        child: ElevatedButton(
+                          onPressed: onTap,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.white10,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          child: const Text(
+                            'DESIGN THIS CAR',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.6,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Round previous/next control of the vehicle carousel.
+class _CarouselArrow extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+
+  const _CarouselArrow({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPressed != null;
+    return Semantics(
+      label: tooltip,
+      button: true,
+      container: true,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: Colors.white.withAlpha(enabled ? 22 : 8),
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onPressed,
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: Icon(
+                icon,
+                size: 16,
+                color: Colors.white.withAlpha(enabled ? 220 : 70),
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  vehicle.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  vehicle.description,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white54, fontSize: 13),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  height: 44,
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: onTap,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.white10,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    child: const Text(
-                      'DESIGN THIS CAR',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.6,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

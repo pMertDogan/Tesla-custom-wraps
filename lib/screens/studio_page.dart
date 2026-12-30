@@ -1643,7 +1643,7 @@ class _StudioPageState extends State<StudioPage> {
         }
       });
     } else {
-      _notify('$label bu modelde açılamıyor.');
+      _notify('$label is not available on this model.');
     }
   }
 
@@ -1705,7 +1705,7 @@ class _StudioPageState extends State<StudioPage> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         title: Semantics(
-          label: 'Change vehicle',
+          label: 'Change vehicle, current model ${widget.vehicle.name}',
           button: true,
           container: true,
           excludeSemantics: true,
@@ -1991,6 +1991,9 @@ class _StudioPageState extends State<StudioPage> {
               message: 'Generate a new wrap design based on your prompt',
               child: Semantics(
                 label: 'Generate wrap design',
+                button: true,
+                container: true,
+                excludeSemantics: true,
                 child: ElevatedButton(
                   onPressed: (_isGenerating || _freeCoolingDown)
                       ? null
@@ -2001,7 +2004,8 @@ class _StudioPageState extends State<StudioPage> {
                     disabledBackgroundColor: StudioColors.aiAccent.withAlpha(
                       70,
                     ),
-                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    minimumSize: const Size(0, 48),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(8),
                     ),
@@ -2056,6 +2060,8 @@ class _StudioPageState extends State<StudioPage> {
                     child: Semantics(
                       label: 'Start blank canvas',
                       button: true,
+                      container: true,
+                      excludeSemantics: true,
                       child: OutlinedButton.icon(
                         onPressed: _isGenerating ? null : _startBlankCanvas,
                         icon: const Icon(Icons.edit_outlined, size: 16),
@@ -2064,8 +2070,9 @@ class _StudioPageState extends State<StudioPage> {
                           foregroundColor: Colors.white,
                           disabledForegroundColor: Colors.white24,
                           side: const BorderSide(color: Colors.white24),
+                          minimumSize: const Size(0, 44),
                           padding: const EdgeInsets.symmetric(
-                            vertical: 14,
+                            vertical: 12,
                             horizontal: 6,
                           ),
                           textStyle: const TextStyle(
@@ -2088,6 +2095,8 @@ class _StudioPageState extends State<StudioPage> {
                     child: Semantics(
                       label: 'Surprise me with a wrap',
                       button: true,
+                      container: true,
+                      excludeSemantics: true,
                       child: OutlinedButton.icon(
                         onPressed: (_isGenerating || _freeCoolingDown)
                             ? null
@@ -2098,8 +2107,9 @@ class _StudioPageState extends State<StudioPage> {
                           foregroundColor: Colors.white,
                           disabledForegroundColor: Colors.white24,
                           side: const BorderSide(color: Colors.white24),
+                          minimumSize: const Size(0, 44),
                           padding: const EdgeInsets.symmetric(
-                            vertical: 14,
+                            vertical: 12,
                             horizontal: 6,
                           ),
                           textStyle: const TextStyle(
@@ -2525,7 +2535,7 @@ class _StudioPageState extends State<StudioPage> {
         child: InkWell(
           onTap: enabled ? onTap : null,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -3469,11 +3479,11 @@ class _StudioPageState extends State<StudioPage> {
             const SizedBox(width: 4),
             Container(width: 1, height: 22, color: Colors.white12),
             const SizedBox(width: 8),
-            _partButton('BAGAJ', 'trunk', 'Bagajı aç/kapat'),
-            _partButton('FRUNK', 'frunk', 'Ön bagajı aç/kapat'),
-            _partButton('SOL', 'doorsLeft', 'Sol kapıları aç/kapat'),
-            _partButton('SAĞ', 'doorsRight', 'Sağ kapıları aç/kapat'),
-            _partButton('ŞARJ', 'charge', 'Şarj kapağını aç/kapat'),
+            _partButton('TRUNK', 'trunk', 'Open or close the trunk'),
+            _partButton('FRUNK', 'frunk', 'Open or close the frunk'),
+            _partButton('LEFT', 'doorsLeft', 'Open or close the left doors'),
+            _partButton('RIGHT', 'doorsRight', 'Open or close the right doors'),
+            _partButton('CHARGE', 'charge', 'Open or close the charge port'),
             const SizedBox(width: 4),
             Container(width: 1, height: 22, color: Colors.white12),
             const SizedBox(width: 4),
@@ -3649,7 +3659,7 @@ class _StudioPageState extends State<StudioPage> {
         container: true,
         excludeSemantics: true,
         child: Tooltip(
-          message: '$tooltip (model üstüne tıklayarak da açılır)',
+          message: '$tooltip (or click the part on the car)',
           child: InkWell(
             borderRadius: BorderRadius.circular(7),
             onTap: () => _togglePart(key, label),
@@ -4155,8 +4165,12 @@ class _PublishDialogState extends State<_PublishDialog> {
           icon: const Icon(Icons.publish_outlined, size: 16),
           label: const Text('PUBLISH'),
           style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFFFF6B00),
-            foregroundColor: Colors.black,
+            backgroundColor: StudioColors.accent,
+            foregroundColor: Colors.white,
+            textStyle: const TextStyle(
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.8,
+            ),
           ),
         ),
       ],

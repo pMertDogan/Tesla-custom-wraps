@@ -283,17 +283,17 @@ class _GalleryPageState extends State<GalleryPage> {
         width: 64,
         height: 64,
         child: FloatingActionButton(
-          backgroundColor: const Color(0xFFFF6B00),
-          foregroundColor: Colors.black,
+          backgroundColor: StudioColors.accent,
+          foregroundColor: Colors.white,
           shape: const CircleBorder(),
-          tooltip: 'Create a wrap and publish it',
+          tooltip: 'Create your own wrap in the studio',
           onPressed: () => _openCreate(selected ?? vehicles.first),
           child: const Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(Icons.add, size: 22),
               Text(
-                'PUBLISH',
+                'CREATE',
                 style: TextStyle(
                   fontSize: 8,
                   fontWeight: FontWeight.w800,
@@ -395,7 +395,7 @@ class _GalleryPageState extends State<GalleryPage> {
                         child: const Text(
                           'CLEAR',
                           style: TextStyle(
-                            color: Color(0xFFFF8A3D),
+                            color: Color(0xFFFF6B7D),
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 1,
@@ -519,31 +519,40 @@ class _GalleryPageState extends State<GalleryPage> {
   Widget _buildSearchField(bool compact) {
     return SizedBox(
       height: 44,
-      child: TextField(
-        controller: _searchController,
-        style: const TextStyle(color: Colors.white, fontSize: 14),
-        onChanged: (value) => setState(() => _query = value),
-        decoration: InputDecoration(
-          hintText: compact
-              ? 'Search teams, cities, styles'
-              : 'Search designs, teams or cities — try "camo" or "Istanbul"',
-          hintStyle: const TextStyle(color: Colors.white30, fontSize: 13),
-          prefixIcon: const Icon(Icons.search, color: Colors.white38, size: 20),
-          suffixIcon: _query.isEmpty
-              ? null
-              : IconButton(
-                  tooltip: 'Clear search',
-                  icon: const Icon(
-                    Icons.close,
-                    color: Colors.white54,
-                    size: 18,
+      child: Semantics(
+        label: 'Search designs',
+        textField: true,
+        child: TextField(
+          controller: _searchController,
+          style: const TextStyle(color: Colors.white, fontSize: 14),
+          textInputAction: TextInputAction.search,
+          onChanged: (value) => setState(() => _query = value),
+          decoration: InputDecoration(
+            hintText: compact
+                ? 'Search teams, cities, styles'
+                : 'Search designs, teams or cities — try "camo" or "Istanbul"',
+            hintStyle: const TextStyle(color: Colors.white30, fontSize: 13),
+            prefixIcon: const Icon(
+              Icons.search,
+              color: Colors.white38,
+              size: 20,
+            ),
+            suffixIcon: _query.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Clear search',
+                    icon: const Icon(
+                      Icons.close,
+                      color: Colors.white54,
+                      size: 18,
+                    ),
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() => _query = '');
+                    },
                   ),
-                  onPressed: () {
-                    _searchController.clear();
-                    setState(() => _query = '');
-                  },
-                ),
-          contentPadding: const EdgeInsets.symmetric(vertical: 12),
+            contentPadding: const EdgeInsets.symmetric(vertical: 12),
+          ),
         ),
       ),
     );

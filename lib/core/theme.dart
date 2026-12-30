@@ -45,5 +45,10 @@ ThemeData buildStudioTheme() {
         borderSide: BorderSide.none,
       ),
     ),
+    // Material 3 draws icon buttons at 40×40, under the 44px touch target
+    // minimum, so every header icon gets a comfortable hit area on phones.
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
+    ),
   );
 }
