@@ -113,6 +113,9 @@ class _HomePageState extends State<HomePage> {
             : [
                 TextButton(
                   onPressed: () => _openGallery(context),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                  ),
                   child: const Text(
                     'GALLERY',
                     style: TextStyle(color: Colors.white),
@@ -121,6 +124,9 @@ class _HomePageState extends State<HomePage> {
                 const SizedBox(width: 10),
                 TextButton(
                   onPressed: () => _openStudio(context, vehicles.first),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                  ),
                   child: const Text(
                     'STUDIO',
                     style: TextStyle(color: Colors.white),

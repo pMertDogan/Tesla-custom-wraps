@@ -1714,7 +1714,9 @@ class _StudioPageState extends State<StudioPage> {
             child: InkWell(
               borderRadius: BorderRadius.circular(6),
               onTap: _openVehiclePicker,
-              child: Padding(
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 44),
+                alignment: Alignment.centerLeft,
                 padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -1832,6 +1834,7 @@ class _StudioPageState extends State<StudioPage> {
                         foregroundColor: Colors.black,
                         disabledBackgroundColor: Colors.white12,
                         disabledForegroundColor: Colors.white24,
+                        minimumSize: const Size(0, 44),
                       ),
                     ),
             ),
@@ -2251,7 +2254,7 @@ class _StudioPageState extends State<StudioPage> {
         child: InkWell(
           onTap: () => setState(() => _mobilePanelCollapsed = !collapsed),
           child: Container(
-            height: 42,
+            height: 44,
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: const BoxDecoration(
               border: Border(top: BorderSide(color: Colors.white10)),
@@ -3042,6 +3045,7 @@ class _StudioPageState extends State<StudioPage> {
                           style: ElevatedButton.styleFrom(
                             backgroundColor: Colors.white,
                             foregroundColor: Colors.black,
+                            minimumSize: const Size(0, 44),
                             padding: const EdgeInsets.symmetric(
                               horizontal: 16,
                               vertical: 12,
@@ -3066,6 +3070,7 @@ class _StudioPageState extends State<StudioPage> {
                             style: OutlinedButton.styleFrom(
                               foregroundColor: Colors.white,
                               side: const BorderSide(color: Colors.white38),
+                              minimumSize: const Size(0, 44),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 16,
                                 vertical: 12,

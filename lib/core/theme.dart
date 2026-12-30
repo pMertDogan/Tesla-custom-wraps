@@ -33,6 +33,9 @@ ThemeData buildStudioTheme() {
     ),
     fontFamily: 'Roboto',
     useMaterial3: true,
+    // Desktop web would otherwise apply VisualDensity.compact and shave 8px off
+    // every filled/outlined button, dropping the 48/44px touch targets.
+    visualDensity: VisualDensity.standard,
     snackBarTheme: const SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: StudioColors.surfaceHigh,
