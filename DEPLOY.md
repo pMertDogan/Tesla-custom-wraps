@@ -23,10 +23,13 @@ zone SSL mode `full`).
 ## Deploy
 
 ```bash
-export PATH=/opt/flutter-3.50.3-arm64/bin:$PATH
+export PATH=/opt/flutter-3.50.4-arm64/bin:$PATH
 cd /root/repos/Tesla-custom-wraps
 flutter test
-flutter build web --release --base-href "/"
+# --no-web-resources-cdn keeps CanvasKit in the bundle (/canvaskit/) instead of
+# www.gstatic.com/flutter-canvaskit, which can be slow or blocked and leaves the
+# app stuck on the splash with no console error.
+flutter build web --release --base-href "/" --no-web-resources-cdn
 # Cache-safe font names + FontManifest rewrite (needs the fixed font MIME type).
 python3 tool/post_build_web.py build/web
 stamp=$(date +%Y%m%d%H%M%S)
